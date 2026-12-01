@@ -174,6 +174,14 @@ a.from { color: #1c5fd1; }
 .rb { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .rb button:not(.pc) { border: 1px solid #e3c870; background: #fff; border-radius: 999px; padding: 5px 11px; font-size: 13px; cursor: pointer; }
 .rb button.on { background: var(--ok); color: #fff; border-color: var(--ok); font-weight: 700; }
+/* 2026-12-01 [오케이]/[보류]/[안함](원장 261201-10) — 고른 것만 색: 오케이 초록 · 보류 주황 · 안함 회색 */
+.rb button.r-hold.on { background: #e8590c; border-color: #e8590c; }
+.rb button.r-no.on { background: #868e96; border-color: #868e96; }
+.ckrb button:not(.pc) { font-size: 15px; font-weight: 700; padding: 8px 18px; }
+.ckhint { margin: 8px 0 0; }
+.ckh .rk { padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 800; color: #fff; background: var(--ok); }
+.ckh .rk.r-hold { background: #e8590c; }
+.ckh .rk.r-no { background: #868e96; }
 .badge.idea { background: #ffe58f; color: #7a4f00; }
 .sum .idea-tile { background: linear-gradient(135deg, #fff8e1, #ffeaa0); border-color: #f0cf6e; cursor: pointer; }
 .sum .idea-tile b { color: #7a4f00; }
@@ -287,6 +295,7 @@ details.copy:not([open]) > summary { border-bottom: 0; }
   .steps input { width: 22px; height: 22px; margin-top: 2px; }
   .btn.sm { min-height: 38px; padding: 7px 11px; }
   .rb button:not(.pc) { padding: 8px 13px; }
+  .ckrb button:not(.pc) { padding: 10px 18px; }
   .chip { padding: 7px 12px; }
   .biz, .chkbtn { position: relative; }
   .biz::after, .chkbtn::after { content: ""; position: absolute; inset: -5px -2px; }

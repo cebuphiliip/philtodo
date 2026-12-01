@@ -520,7 +520,9 @@
   function checkLocal() {
     if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
     /* PC 도우미가 꺼져 있으면 화면 맨 위에 알린다 — 꺼진 줄 모르고 쓰다 클실장 보낼 함·사진 복사가 멈췄던 일(2026-11-21, 원장 261121-51) */
-    fetch("/api/ping", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) { S.local = !!j.ok; S.helperDown = !j.ok; render(); }).catch(function () { S.local = false; S.helperDown = true; render(); });
+    /* 12-01(원장 261201-24): 도우미가 켜진 채 대답이 없으면 예전엔 끝없이 기다려 '꺼짐' 띠도 안 떴다 → 6초 넘으면 꺼진 것으로 알린다 */
+    var ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 6000);
+    fetch("/api/ping", { cache: "no-store", signal: ctl ? ctl.signal : undefined }).then(function (r) { return r.json(); }).then(function (j) { clearTimeout(tm); S.local = !!j.ok; S.helperDown = !j.ok; render(); }).catch(function () { clearTimeout(tm); S.local = false; S.helperDown = true; render(); });
   }
   function openFolder(p) {
     if (!S.local) { toast("폴더 열기는 PC 필투두(127.0.0.1:8790)에서 됩니다"); return; }
@@ -786,17 +788,26 @@
     var n = $("#navChk"); if (n) { n.textContent = nc.length; n.style.display = nc.length ? "" : "none"; }
     b.title = nc.length ? "클실장 보고 " + nc.length + "건" + (hot ? " — 급한 것 있음" : "") : "클실장이 꼭 알려 드릴 보고(지금은 새 것 없음)";
   }
+  /* 💡·🤖 아이디어 체크(오늘의 사업 아이디어·홍보 아이디어·클로드작업아이디어) — 2026-12-01 사장님 기준(원장 261201-10):
+     "좋은건 오케이, 긴가민가하거나 나중에 다시 볼껀 보류, 아니다싶어 없애버려 하는건 안함".
+     [✓ 확인했어요] 대신 [오케이]/[보류]/[안함]을 누르면 react{0: 값}을 남기고 확인(done)까지 한다 — 같은 것을 다시 누르면 답을 지우고 새 보고로.
+     예전에 '완료로 처리'하신 아이디어는 전부 '안함'으로 옮겨 적었다(원장 261201-11). '알림 모두 확인'에는 넣지 않는다(답 없이 닫히지 않게). */
+  function ideaCk(x) { var t = String(x.title || ""); return x.kind === "check" && (t.indexOf("💡") === 0 || t.indexOf("🤖") === 0); }
+  function reactOf(v) { for (var i = 0; i < REACT.length; i++) if (REACT[i][0] === v) return REACT[i]; return null; }
   function ckCard(x, open) {
-    var id = esc(x.id), read = x.status === "done", lv = x.lv === 1 ? 1 : 2;
+    var id = esc(x.id), read = x.status === "done", lv = x.lv === 1 ? 1 : 2, ic = ideaCk(x), cur = ic ? (x.react || {})["0"] : null, ro = cur ? reactOf(cur) : null;
     var h = '<div class="card ck lv' + lv + (read ? " read" : "") + '" id="c_' + id + '"><div class="ckh"><span class="lv">' + (lv === 1 ? "급함" : "알림") + "</span>" +
-      (x.t0 ? '<span class="when">' + hm(x.t0) + "</span>" : "") + (x.biz ? '<span class="bz">' + esc(x.biz) + "</span>" : "") + (read ? '<span class="when">확인 ' + esc(md((x.doneAt || "").slice(0, 10))) + "</span>" : "") + "</div>";
+      (x.t0 ? '<span class="when">' + hm(x.t0) + "</span>" : "") + (x.biz ? '<span class="bz">' + esc(x.biz) + "</span>" : "") + (read ? '<span class="when">확인 ' + esc(md((x.doneAt || "").slice(0, 10))) + "</span>" : "") +
+      (ro ? '<span class="rk r-' + ro[2] + '">' + ro[1] + "</span>" : "") + "</div>";
     h += '<div class="t">' + esc(x.title) + "</div>";
     if (!open) return h + '<button class="btn sm ghost ckmore" data-act="expand" data-id="' + id + '">펼쳐 보기</button></div>';
     if (x.detail) h += '<div class="ckb">' + linkify(x.detail) + "</div>";
     if (x.links && x.links.length) h += linkBtns(x.links);
     var tk = x.task && S.items[x.task];
     if (x.task) h += '<p class="note cktask">관련 할 일: ' + (tk ? '<a href="#c_' + esc(x.task) + '" data-act="goto" data-id="' + esc(x.task) + '">' + (tk.status === "done" ? "✓ " : "") + esc(tk.title) + "</a>" : esc(x.task)) + "</p>";
-    h += '<div class="ckf">' + (read ? '<button class="btn sm ghost" data-act="ckseen" data-id="' + id + '">안 읽은 것으로</button>' : '<button class="btn ok" data-act="ckseen" data-id="' + id + '">✓ 확인했어요</button>') +
+    if (ic && !cur) h += '<p class="note ckhint">좋으면 [오케이] · 긴가민가하거나 나중에 다시 볼 것은 [보류] · 아니다 싶으면 [안함]</p>';
+    h += '<div class="ckf">' + (ic ? '<div class="rb ckrb">' + REACT.map(function (o) { return '<button class="r-' + o[2] + (cur === o[0] ? " on" : "") + '" data-act="ckreact" data-id="' + id + '" data-v="' + o[0] + '"' + (cur === o[0] ? ' title="한 번 더 누르면 답을 지우고 새 보고로 돌립니다"' : "") + ">" + (cur === o[0] ? "✓ " : "") + o[1] + "</button>"; }).join("") + "</div>"
+      : read ? '<button class="btn sm ghost" data-act="ckseen" data-id="' + id + '">안 읽은 것으로</button>' : '<button class="btn ok" data-act="ckseen" data-id="' + id + '">✓ 확인했어요</button>') +
       '<button class="btn sm ghost" data-act="ckcopy" data-id="' + id + '" title="복사해서 새 대화창에 붙여넣고 클실장과 더 얘기하기">⧉ 클실장과 얘기하기</button>' +
       (read && open ? '<button class="btn sm ghost" data-act="expand" data-id="' + id + '">접기</button>' : "") + "</div>";
     h += '<details class="ckn"' + (x.note || S.drafts[dk("note", x.id, "")] != null ? " open" : "") + '><summary class="note">클실장에게 한마디(선택)</summary><textarea data-act="note" data-id="' + id + '" placeholder="예: 알겠어, 다음 주에 처리하자 / 이건 더 자세히 알려 줘">' + esc(draftOf("note", x.id, "", x.note || "")) + "</textarea></details>";
@@ -812,21 +823,25 @@
     var shown = all.filter(function (x) { return f === "전체" || bizOf(x) === f; });
     var un = shown.filter(function (x) { return x.status !== "done"; }).sort(function (a, b) { return (a.lv === 1 ? 0 : 1) - (b.lv === 1 ? 0 : 1) || (b.t0 || 0) - (a.t0 || 0); });
     var rd = shown.filter(function (x) { return x.status === "done"; }).sort(function (a, b) { return (b.doneAt || "").localeCompare(a.doneAt || ""); });
-    h += '<p class="note ckintro">클실장이 사장님께 직접 알려 드릴 것만 모았습니다 — 해야 할 일은 [할 일]에, 제안은 [💡 아이디어]에 따로 있습니다. 읽으셨으면 [✓ 확인했어요]를 눌러 주세요. 사업이 늘어도 모든 사업의 보고가 여기 한곳에 옵니다.</p>';
+    h += '<p class="note ckintro">클실장이 사장님께 직접 알려 드릴 것만 모았습니다 — 해야 할 일은 [할 일]에, 제안은 [💡 아이디어]에 따로 있습니다. 읽으셨으면 [✓ 확인했어요]를, 💡 아이디어는 [오케이]·[보류]·[안함] 중 하나를 눌러 주세요. 사업이 늘어도 모든 사업의 보고가 여기 한곳에 옵니다.</p>';
     if (un.length) {
-      var hot = un.filter(function (x) { return x.lv === 1; }).length;
-      h += '<div class="sec ck-sec"><h2>새 보고</h2><span class="cnt">' + un.length + "건" + (hot ? " · 급한 것 " + hot + "건" : "") + "</span>" + (un.length - hot > 1 ? '<button class="btn sm ghost" data-act="ckall" title="급함은 하나씩 확인해 주세요">알림 ' + (un.length - hot) + "건 모두 확인</button>" : "") + "</div>";
+      var hot = un.filter(function (x) { return x.lv === 1; }).length, bulk = un.filter(function (x) { return x.lv !== 1 && !ideaCk(x); }).length;
+      h += '<div class="sec ck-sec"><h2>새 보고</h2><span class="cnt">' + un.length + "건" + (hot ? " · 급한 것 " + hot + "건" : "") + "</span>" + (bulk > 1 ? '<button class="btn sm ghost" data-act="ckall" title="급함·💡 아이디어는 하나씩 골라 주세요">알림 ' + bulk + "건 모두 확인</button>" : "") + "</div>";
       h += un.map(function (x) { return ckCard(x, true); }).join("");
     } else h += '<div class="empty ckempty"><b>지금 꼭 아셔야 할 새 보고는 없습니다.</b><br>급한 일이 생기면 클실장이 여기에 올리고, 맨 위 [체크]에 숫자가 뜹니다.</div>';
     if (rd.length) h += '<div class="sec"><h2>확인한 것</h2><span class="cnt">' + rd.length + "건 · 최근 " + KEEP_DAYS + "일(지난 것은 맨 위 🔍 찾기)</span></div><details" + (S.open.sec_ckread ? " open" : "") + ' data-sec="ckread"><summary class="note">펼쳐 보기</summary>' + rd.map(function (x) { return ckCard(x, !!S.open[x.id]); }).join("") + "</details>";
     return h;
   }
   function ckText(x) {
-    return "[필투두 체크] " + x.id + "\n보고: " + x.title + (x.detail ? "\n내용: " + x.detail : "") + (x.task ? "\n관련 할 일: " + x.task : "") + "\n\n내 생각: ";
+    var ro = ideaCk(x) ? reactOf((x.react || {})["0"]) : null;
+    return "[필투두 체크] " + x.id + "\n보고: " + x.title + (x.detail ? "\n내용: " + x.detail : "") + (x.task ? "\n관련 할 일: " + x.task : "") + (ro ? "\n내 답: " + ro[1] : "") + "\n\n내 생각: ";
   }
 
-  /* 클실장 제안·아이디어 — 사장님이 가장 즐겨 보는 부분이라 노란 상자로 맨 위에, 하나씩 반응 버튼 */
-  var REACT = [["진행", "좋아요, 진행해"], ["보류", "나중에"], ["안 함", "안 할래요"]];
+  /* 클실장 제안·아이디어 — 사장님이 가장 즐겨 보는 부분이라 노란 상자로 맨 위에, 하나씩 반응 버튼.
+     2026-12-01 사장님 기준(원장 261201-10)으로 버튼 글자를 [오케이]/[보류]/[안함]으로 바꿨다(옛 [좋아요, 진행해]/[나중에]/[안 할래요]).
+     저장 값(진행·보류·안 함)은 그대로 — 필투두정리(지침 04)·pt.py·합치기 시험이 이 값을 읽는다. 세 번째는 버튼 색 이름. */
+  var REACT = [["진행", "오케이", "ok"], ["보류", "보류", "hold"], ["안 함", "안함", "no"]];
+  var REACT_SAY = { "진행": "오케이 — 클실장이 다음 작업 때 진행합니다", "보류": "보류로 두었습니다 — 나중에 다시 보실 수 있게 남겨 둡니다", "안 함": "안함으로 정리했습니다" };
   function ideasBox(x) {
     if (!x.ideas || !x.ideas.length) return "";
     var r = x.react || {};
@@ -835,7 +850,7 @@
   function ideaRow(x, d, i, cur, from) {
     var gold = d.t === "아이디어";
     return '<div class="idea"><span class="it' + (gold ? " gold" : "") + '">' + (gold ? "💡 아이디어" : "실장 제안") + "</span>" + (from || "") + '<div class="itx">' + mark(linkify(d.text)) + '</div><div class="rb">' +
-      REACT.map(function (o) { return '<button class="' + (cur === o[0] ? "on" : "") + '" data-act="react" data-id="' + esc(x.id) + '" data-i="' + i + '" data-v="' + o[0] + '">' + (cur === o[0] ? "✓ " : "") + o[1] + "</button>"; }).join("") +
+      REACT.map(function (o) { return '<button class="r-' + o[2] + (cur === o[0] ? " on" : "") + '" data-act="react" data-id="' + esc(x.id) + '" data-i="' + i + '" data-v="' + o[0] + '">' + (cur === o[0] ? "✓ " : "") + o[1] + "</button>"; }).join("") +
       '<button class="pc" data-act="ideacopy" data-id="' + esc(x.id) + '" data-i="' + i + '" title="복사해서 새 대화창에 붙여넣고 더 얘기하기">⧉</button></div></div>';
   }
   function allIdeas() {
@@ -858,11 +873,11 @@
     if (!sess) return needLogin();
     var all = allIdeas(), f = S.ifilter || "전체";
     var shown = all.filter(function (e) { return f === "전체" || (f === "아이디어" ? e.d.t === "아이디어" : e.d.t !== "아이디어"); });
-    var h = '<h1>💡 클실장 제안·아이디어</h1><p class="note" style="margin-top:-4px">일마다 클실장이 낸 제안과 아이디어를 모았습니다. [좋아요, 진행해]를 누르시면 클실장이 다음 작업 때 바로 진행하고, 더 얘기하고 싶으면 ⧉로 복사해 새 대화창에 붙여넣으세요.</p>';
+    var h = '<h1>💡 클실장 제안·아이디어</h1><p class="note" style="margin-top:-4px">일마다 클실장이 낸 제안과 아이디어를 모았습니다. 좋으면 [오케이] — 클실장이 다음 작업 때 바로 진행합니다. 긴가민가하거나 나중에 다시 볼 것은 [보류], 아니다 싶으면 [안함]. 더 얘기하고 싶으면 ⧉로 복사해 새 대화창에 붙여넣으세요.</p>';
     h += '<div class="chips">' + ["전체", "아이디어", "제안"].map(function (c) { return '<button class="chip' + (f === c ? " on" : "") + '" data-ifilter="' + c + '">' + (c === "아이디어" ? "💡 아이디어" : c === "제안" ? "실장 제안" : "전체") + "</button>"; }).join("") + "</div>";
     var oldSub = (IDEA_KEEP > 0 ? "올라온 지 " + IDEA_KEEP + "일 넘게 답이 없었거나, " : "") + "채팅으로 답하셔서 클실장이 끝냈거나, 끝낸·취소된 할 일에 붙은 것 — 지우지 않고 모아 둡니다, 지금 답하셔도 됩니다";
     if (all.length && f === "전체" && !freshIdeas().length) h += '<div class="empty">새로 온 제안은 다 보셨습니다. 지난 제안은 아래에서 펼쳐 보실 수 있습니다.</div>';
-    [["", "새로 온 것", "아직 답하지 않은 것"], ["old", "지난 제안", oldSub], ["진행", "진행하기로 한 것", "클실장이 진행합니다"], ["보류", "나중에", ""], ["안 함", "안 하기로 한 것", ""]].forEach(function (g) {
+    [["", "새로 온 것", "아직 답하지 않은 것"], ["old", "지난 제안", oldSub], ["진행", "오케이", "클실장이 진행합니다"], ["보류", "보류", "나중에 다시 볼 것"], ["안 함", "안함", ""]].forEach(function (g) {
       var xs = shown.filter(function (e) { return g[0] === "old" ? !e.r && ideaOld(e) : g[0] ? e.r === g[0] : !e.r && !ideaOld(e); });
       if (!xs.length) return;
       h += '<div class="sec"><h2>' + g[1] + '</h2><span class="cnt">' + xs.length + "건" + (g[2] ? " · " + g[2] : "") + "</span></div>";
@@ -1086,7 +1101,16 @@
     if (a === "snooze" && x) { var n = +t.getAttribute("data-n"); setUser(id, { snoozeTo: addDays(today(), n) }); S.open[id] = false; toast(md(addDays(today(), n)) + "로 미뤘습니다", { label: "되돌리기", fn: function () { setUser(id, { snoozeTo: null }); } }); return; }
     if (a === "unsnooze" && x) { setUser(id, { snoozeTo: null }); return; }
     if (a === "copy" && x) { ev.preventDefault(); copyText(x.copies[+t.getAttribute("data-i")].text); return; }
-    if (a === "react" && x) { var rv = Object.assign({}, x.react || {}), ii = t.getAttribute("data-i"), vv = t.getAttribute("data-v"); if (rv[ii] === vv) delete rv[ii]; else rv[ii] = vv; setUser(id, { react: rv }); toast(rv[ii] === "진행" ? "좋습니다 — 클실장이 다음 작업 때 진행합니다" : rv[ii] ? "기록했습니다" : "답을 지웠습니다"); return; }
+    if (a === "react" && x) { var rv = Object.assign({}, x.react || {}), ii = t.getAttribute("data-i"), vv = t.getAttribute("data-v"); if (rv[ii] === vv) delete rv[ii]; else rv[ii] = vv; setUser(id, { react: rv }); toast(rv[ii] ? REACT_SAY[rv[ii]] || "기록했습니다" : "답을 지웠습니다"); return; }
+    if (a === "ckreact" && x) {   // 💡 아이디어 체크 [오케이]/[보류]/[안함] — 고르면 확인까지, 고른 것을 다시 누르면 답을 지우고 새 보고로(원장 261201-10)
+      var r0 = Object.assign({}, x.react || {}), v0 = t.getAttribute("data-v"), was = { react: Object.assign({}, x.react || {}), status: x.status || "todo", doneAt: x.doneAt || null, doneBy: x.doneBy || null };
+      var back = function () { setUser(id, was); badge(); };
+      if (r0["0"] === v0) { delete r0["0"]; setUser(id, { react: r0, status: "todo", doneAt: null, doneBy: null }); badge(); toast("답을 지우고 새 보고로 돌렸습니다", { label: "되돌리기", fn: back }); return; }
+      r0["0"] = v0; S.open[id] = false;
+      setUser(id, x.status === "done" ? { react: r0 } : { react: r0, status: "done", doneAt: nowIso(), doneBy: "사장님" }); badge();
+      toast(REACT_SAY[v0] || "기록했습니다", { label: "되돌리기", fn: back });
+      return;
+    }
     if (a === "ideacopy" && x) { var dd = x.ideas[+t.getAttribute("data-i")]; copyText("[필투두 아이디어] " + x.id + " #" + t.getAttribute("data-i") + "\n어디서: " + x.title + "\n" + (dd.t === "아이디어" ? "아이디어" : "실장 제안") + ": " + dd.text + "\n\n내 생각: ").then(function () { toast("복사했습니다 — 새 대화창에 붙여넣고 생각을 적어 주세요"); }); return; }
     if (a === "ckseen" && x) {
       if (x.status === "done") { setUser(id, { status: "todo", doneAt: null, doneBy: null }); toast("안 읽은 것으로 돌렸습니다"); }
@@ -1094,7 +1118,7 @@
       return;
     }
     if (a === "ckall") {
-      var f0 = S.ckbiz || "전체", ids = newChecks().filter(function (c) { return c.lv !== 1 && (f0 === "전체" || bizOf(c) === f0); }).map(function (c) { return c.id; });
+      var f0 = S.ckbiz || "전체", ids = newChecks().filter(function (c) { return c.lv !== 1 && !ideaCk(c) && (f0 === "전체" || bizOf(c) === f0); }).map(function (c) { return c.id; });
       ids.forEach(function (cid) { setUser(cid, { status: "done", doneAt: nowIso(), doneBy: "사장님" }, true); });
       render(); badge(); toast("알림 " + ids.length + "건을 확인했습니다", { label: "되돌리기", fn: function () { ids.forEach(function (cid) { setUser(cid, { status: "todo", doneAt: null, doneBy: null }, true); }); render(); badge(); } });
       return;
