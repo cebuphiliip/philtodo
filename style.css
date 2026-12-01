@@ -309,3 +309,19 @@ details.copy:not([open]) > summary { border-bottom: 0; }
 /* 2026-11-25 T5 PT-I6 — 폰 사진(사본) */
 .img .btns a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .img .noimg[data-pimg] { line-height: 1.45; }
+
+/* 🤖 클투두 (2026-12-01, 원장 261201-90·93) — 제목 옆 버튼, 섞인 일의 노란 '사장님이 아셔야 할 것', 진행 상태 */
+.kdo-btn { display: inline-block; margin-left: 4px; padding: 2px 9px; border-radius: 999px; border: 1.5px solid #1c7ed6; background: #e7f5ff; color: #1864ab; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; vertical-align: 1px; white-space: nowrap; }
+.kdo-btn:hover { background: #d0ebff; }
+.kdo-btn.lock { border-color: #c9c0ad; background: #f4f1ea; color: #8a8170; }
+.kdo-btn.again { border-color: #e8590c; background: #fff4e6; color: #c2410c; }
+.badge.kst-wait { background: #e7f5ff; color: #1864ab; border: 1px solid #a5d8ff; }
+.badge.kst-run { background: #1c7ed6; color: #fff; }
+.badge.kst-fail { background: #ffe3e3; color: #c92a2a; border: 1px solid #ffa8a8; }
+.badge.kst-ok { background: #e7f5ff; color: #1864ab; }
+.kknow { margin: 2px 0 12px; padding: 10px 12px; border-radius: 12px; background: #fff3bf; border: 2px solid #f0b400; }
+.kknow .kh { font-weight: 900; color: #8a5a00; margin-bottom: 4px; }
+.kknow .kt { white-space: pre-wrap; margin-bottom: 8px; }
+.kbox { margin: 2px 0 12px; padding: 9px 12px; border-radius: 12px; background: #f1f8ff; border: 1px solid #a5d8ff; font-size: 14px; }
+.kbox .note { margin: 6px 0 0; }
+.kfail { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #fff5f5; border: 1px solid #ffa8a8; color: #862e2e; }

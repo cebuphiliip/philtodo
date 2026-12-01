@@ -112,7 +112,8 @@
      옛 자료(uut 없음)는 옮기지 않고 그대로 읽는다 — uu(마지막 손댄 시각)가 칸별 시각보다 새것이면 그 기기의 '있는 칸'은 모두 uu 에 고친 것으로 본다(예전 방식).
      없는 칸은 '모름'(-1)이라 있는 값을 지우지 못한다. 순서 체크는 순서 번호 그대로 두되, 클실장이 순서를 바꿔 올리면 그 전 순서 문장('t:문장')으로 옮겨 붙인다(PT-05).
      이 블록은 tools/test_merge.py 가 꺼내(node) 파이썬 판(tools/ptmerge.py)과 같은 답을 내는지 시험한다(서버 SQL 대조는 그 파일 머리 설명) — 규칙을 바꾸면 SQL(public.pt_merge 등)도 같이 바꾼다. */
-  var UGRP = { st: ["status", "doneAt", "doneBy"], note: ["note"], snoozeTo: ["snoozeTo"], answer: ["answer"] };
+  /* 2026-12-01 클투두(원장 261201-90·93·96): kgo = 사장님이 [클투두]를 누른 시각, kack = '사장님이 아셔야 할 것'을 [확인했어요] 누른 시각 — 둘 다 사장님 몫 */
+  var UGRP = { st: ["status", "doneAt", "doneBy"], note: ["note"], snoozeTo: ["snoozeTo"], answer: ["answer"], kgo: ["kgo"], kack: ["kack"] };
   var UMAP = ["urls", "checks", "react"];
   var GOF = {}; Object.keys(UGRP).forEach(function (g) { UGRP[g].forEach(function (k) { GOF[k] = g; }); });
   var META = ["u", "uu", "uut", "t0"];
@@ -253,6 +254,59 @@
     return ok;
   }
 
+  /* ---------- 🤖 클투두 (2026-12-01 사장님, 원장 261201-90·93·96·97) ----------
+     kdo(클실장 몫) = 클실장이 100% 끝낼 수 있는 일에만 붙는다 {t: 종류, do: 대신 할 것, spec, posts}. 새 게시·판단·연락·로그인·권한·돈은 붙지 않는다.
+     know(클실장 몫) = 섞인 일에서 '사장님이 아셔야 할 것' — 제목을 누르면 노란 상자, [확인했어요](kack) 뒤에야 [클투두]가 켜진다.
+     사장님 몫 kgo(누른 시각)·kack(확인 시각)은 합치기 규칙(UGRP)·서버 pt_merge 에 들어 있어 폰·PC 어디서 눌러도 지워지지 않는다.
+     kst(클실장 몫) = 도우미가 적는 진행 {s: wait|run|fail, go: 그때의 kgo, at, msg, left}. 다 끝나면 할 일이 '한 일'(doneBy 클실장)로 간다.
+     폰에서 누르면 kgo 만 서버에 올라가고, PC 필투두(도우미 연결) 창이 이어받아 도우미 대기열(/api/kdo)에 넣는다 — 하나씩 차례로. */
+  function kdoOf(x) { if (!x || !x.kdo || x.kind !== "task") return null; return typeof x.kdo === "string" ? { do: x.kdo } : isObj(x.kdo) ? x.kdo : null; }
+  function kNeedAck(x) { return !!(x.know && !x.kack); }
+  function kState(x) {
+    if (!kdoOf(x) || x.status === "done" || x.status === "cancel") return null;
+    var go = num(x.kgo) || 0, ks = isObj(x.kst) ? x.kst : null;
+    if (!go) return { s: "ready" };
+    if (ks && (num(ks.go) || 0) >= go) return { s: ks.s === "fail" ? "fail" : ks.s === "run" ? "run" : "wait", k: ks };
+    return { s: "wait" };
+  }
+  var KST_LABEL = { wait: "클투두 대기", run: "클실장 작업중", fail: "못 끝냄" };
+  function kdoHead(x) {
+    var st = kState(x); if (!st) return "";
+    var id = esc(x.id);
+    if (st.s === "ready") return ' <button type="button" class="kdo-btn' + (kNeedAck(x) ? " lock" : "") + '" data-act="kdo" data-id="' + id + '" title="' + (kNeedAck(x) ? "제목을 눌러 노란 상자(사장님이 아셔야 할 것)를 먼저 확인해 주세요" : "누르면 클실장이 대신 합니다") + '">🤖 클투두</button>';
+    var b = ' <span class="badge kst-' + st.s + '" title="' + esc(st.k && st.k.msg || "") + '">' + KST_LABEL[st.s] + "</span>";
+    return st.s === "fail" ? b + ' <button type="button" class="kdo-btn again" data-act="kdo" data-id="' + id + '" title="남은 것을 클실장이 다시 합니다">다시 클투두</button>' : b;
+  }
+  function kdoBox(x) {
+    var k = kdoOf(x); if (!k && !x.know) return "";
+    var h = "";
+    if (x.know) h += '<div class="kknow"><div class="kh">⚠ 사장님이 아셔야 할 것</div><div class="kt">' + mark(linkify(x.know)) + "</div>" +
+      (x.kack ? '<p class="note">확인하셨습니다(' + esc(hm(x.kack)) + ")" + (k ? " — 나머지는 [🤖 클투두]를 누르시면 클실장이 합니다." : "") + "</p>" : '<button class="btn ok" data-act="kack" data-id="' + esc(x.id) + '">확인했어요</button>') + "</div>";
+    var st = kState(x);
+    if (k && st) {
+      h += '<div class="kbox"><b>🤖 클투두</b> — 클실장이 대신 하는 것: ' + mark(esc(k.do || k.t || "")) + (k.posts ? " (글 " + esc(k.posts) + "편)" : "");
+      if (st.s === "wait") h += '<p class="note">' + (st.k && st.k.msg ? esc(st.k.msg) : "대기열에 있습니다 — 앞의 일이 끝나면 클실장이 바로 시작합니다. 폰에서 누르셨으면 PC 필투두가 켜질 때 이어받습니다.") + "</p>";
+      if (st.s === "run") h += '<p class="note">클실장이 지금 하고 있습니다' + (st.k && st.k.at ? " (" + esc(hm(st.k.at)) + " 시작)" : "") + " — 끝나면 게시본을 대조한 뒤 '한 일'로 넘깁니다.</p>";
+      if (st.s === "fail") h += '<div class="kfail"><b>못 끝냈습니다</b>' + (st.k.msg ? "<div>" + linkify(st.k.msg) + "</div>" : "") + (st.k.left ? '<div class="note">남은 것: ' + linkify(st.k.left) + "</div>" : "") + '<p class="note">직접 마치시거나 [다시 클투두]를 누르시면 남은 것만 다시 합니다.</p></div>';
+      if (st.s === "ready") h += '<p class="note">' + (kNeedAck(x) ? "위 노란 상자를 먼저 확인해 주세요 — 그 뒤 제목 옆 [🤖 클투두]가 켜집니다." : "제목 옆 [🤖 클투두]를 누르시면 클실장이 대신 하고, 게시본을 대조해 끝냅니다. 못 끝낸 것은 [체크]로 꼭 알려 드립니다.") + "</p>";
+      h += "</div>";
+    }
+    return h;
+  }
+  /* PC 필투두(도우미 연결)만: 눌렸는데 도우미에 아직 안 넘어간 클투두를 넘긴다(폰에서 누른 것 포함). 도우미도 같은 것(id+누른 시각)은 한 번만 받는다 */
+  var KHAND = {};
+  function kdoHand() {
+    if (!S.local || !sess) return;
+    Object.keys(S.items).forEach(function (id) {
+      var x = S.items[id], st = kState(x);
+      if (!st || st.s !== "wait" || st.k || kNeedAck(x)) return;
+      var key = id + "|" + x.kgo; if (KHAND[key]) return; KHAND[key] = 1;
+      var it = {}; ["id", "title", "cat", "kdo", "know", "kack", "kgo", "why", "steps", "links", "src", "due"].forEach(function (k) { if (x[k] !== undefined) it[k] = x[k]; });
+      fetch("/api/kdo", { method: "POST", headers: { "Content-Type": "application/json", "X-PT": "1" }, body: JSON.stringify({ id: id, go: x.kgo, item: it }) })
+        .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) { delete KHAND[key]; if (j.msg) toast(j.msg); } }, function () { delete KHAND[key]; });
+    });
+  }
+
   /* ---------- Supabase ---------- */
   function api(path, opt) {
     opt = opt || {};
@@ -322,7 +376,7 @@
       if (S.syncFail) { S.syncFail = false; got = got || 1; }   // 띠(PT-17)를 거두려고 한 번 다시 그린다
       msg("동기화 완료 " + new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) + " · 받은 것 " + got + " · 보낸 것 " + sent);
       if (got) { render(); if (freshC && !first) chkToast(freshC); else if (fresh0 && !first) toast("클실장이 새 할 일 " + fresh0 + "건을 올렸습니다"); }
-      badge(); markSave(); outbox();
+      badge(); markSave(); outbox(); kdoHand();
       if (again || Object.keys(S.dirty).length) { again = false; syncSoon(); }
     }).catch(function (e) { S.busy = false; again = false; msg("동기화 실패: " + koErr(e.message || String(e))); markSave(); if (!S.syncFail && sess) { S.syncFail = true; render(); } });
   }
@@ -406,7 +460,7 @@
     return d + " " + (+p[1]) + "/" + (+p[2]) + " " + (+p[1]) + "월 " + (+p[2]) + "일";
   }
   function fieldsOf(x) {
-    var F = [["제목", x.title], ["설명", x.why], ["내용", x.detail]];
+    var F = [["제목", x.title], ["설명", x.why], ["내용", x.detail], ["사장님이 아셔야 할 것", x.know], ["🤖 클투두", kdoOf(x) && (kdoOf(x).do || kdoOf(x).t)]];
     (x.steps || []).forEach(function (s, i) { F.push(["순서 " + (i + 1), s]); });
     (x.copies || []).forEach(function (c) { F.push(["복사 문구 · " + (c.label || ""), c.text]); });
     (x.ideas || []).forEach(function (d) { F.push([d.t === "아이디어" ? "💡 아이디어" : "실장 제안", d.text]); });
@@ -692,7 +746,7 @@
       : '<button class="chk" data-act="toggle" data-head="1" data-id="' + esc(x.id) + '" title="했어요">✓</button>';
     var ql = qList(x), qn = ql.filter(function (q) { return (x.urls || {})[q.key]; }).length;
     var h = '<div class="card task' + (done ? " done" : "") + (pg ? " prog" : "") + '" id="c_' + esc(x.id) + '"><div class="head">' + box + '<div class="grow" data-act="expand" data-id="' + esc(x.id) + '">';
-    h += '<div class="t">' + (pg ? '<span class="badge prog">진행중 ' + pg.n + "/" + pg.of + "</span> " + (pg.stall ? '<span class="badge stall" title="마지막으로 손대신 날 ' + md(ymd(new Date(x.uu))) + '">멈춤 ' + pg.stall + "일</span> " : "") : "") + (isNew ? '<span class="badge new">새</span> ' : "") + (x.status === "cancel" ? '<span class="badge">취소됨</span> ' : "") + (pg ? '<span class="hl">' + mark(esc(x.title)) + "</span>" : mark(esc(x.title))) + "</div>";
+    h += '<div class="t">' + (pg ? '<span class="badge prog">진행중 ' + pg.n + "/" + pg.of + "</span> " + (pg.stall ? '<span class="badge stall" title="마지막으로 손대신 날 ' + md(ymd(new Date(x.uu))) + '">멈춤 ' + pg.stall + "일</span> " : "") : "") + (isNew ? '<span class="badge new">새</span> ' : "") + (x.status === "cancel" ? '<span class="badge">취소됨</span> ' : "") + (pg ? '<span class="hl">' + mark(esc(x.title)) + "</span>" : mark(esc(x.title))) + kdoHead(x) + "</div>";
     h += '<div class="meta">' + catChip(x.cat) + (x.due ? '<span class="due' + (x.due < td && !done ? " late" : "") + '">' + (x.due < td && !done ? "기한 지남 " : "") + md(x.due) + (x.dueNote ? " " + esc(x.dueNote) : "") + "</span>" : "") +
       (x.mins ? "<span>약 " + x.mins + "분</span>" : "") + (x.biz ? "<span>" + esc(x.biz) + "</span>" : "") + (x.snoozeTo && x.snoozeTo > td ? "<span>" + md(x.snoozeTo) + "까지 미룸</span>" : "") +
       (x.answer ? '<span class="badge">답함</span>' : "") + (ql.length ? '<span class="badge q' + (qn >= ql.length ? " all" : "") + '">질문 ' + (qn ? qn + "/" : "") + ql.length + (qn >= ql.length ? " 답함" : "") + "</span>" : "") +
@@ -705,7 +759,7 @@
     return h + "</div>";
   }
   function body(x) {
-    var id = esc(x.id), h = '<div class="body">' + ideasBox(x);
+    var id = esc(x.id), h = '<div class="body">' + kdoBox(x) + ideasBox(x);
     if (x.steps && x.steps.length) {
       h += "<h3>순서</h3><ol class=\"steps\">" + x.steps.map(function (s, i) { var on = ckOf(x, i); return '<li class="' + (on ? "ok" : "") + '"><input type="checkbox" data-act="step" data-id="' + id + '" data-i="' + i + '"' + (on ? " checked" : "") + '><span class="grow">' + mark(linkify(s)) + '</span><button class="pc" data-act="para" data-id="' + id + '" data-i="' + i + '" title="이 문단만 복사해 클실장에게 고쳐 달라고 하기">⧉</button></li>'; }).join("") + "</ol>";
     }
@@ -901,6 +955,8 @@
   function reqText(x) {
     var L = ["[필투두 수정 요청] " + x.id, "할 일: " + x.title, "분류: " + (CAT[x.cat] || CAT["기타"]).label + (x.due ? " · 마감 " + md(x.due) : "") + (x.biz ? " · " + x.biz : "")];
     if (x.why) L.push("설명: " + x.why);
+    if (x.know) L.push("사장님이 아셔야 할 것: " + x.know);
+    if (kdoOf(x)) L.push("클투두: " + (kdoOf(x).do || kdoOf(x).t || "") + (isObj(x.kst) && x.kst.s === "fail" ? " — 못 끝냄: " + (x.kst.msg || "") + (x.kst.left ? " / 남은 것: " + x.kst.left : "") : ""));
     if (x.steps && x.steps.length) { L.push("순서:"); x.steps.forEach(function (s, i) { L.push((i + 1) + ". " + s); }); }
     if (x.choice) L.push("결정: " + (x.choice.q || "") + " [" + (x.choice.opts || []).join(" / ") + "]");
     qList(x).forEach(function (q) { var v = (x.urls || {})[q.key]; L.push("질문: " + q.q + (v ? " → 내 답: " + v : "")); });
@@ -962,7 +1018,7 @@
     h += '<div class="card list">' + rows.map(function (x) {
       var d = (x.doneAt || "").slice(0, 10);
       // 올린 주소는 링크로, 질문 답(http 로 시작하지 않는 값)은 'Q → 답' 글로 — 예전엔 답이 깨진 링크로 보였다(PT-12)
-      var r = '<div class="row1"><div class="d">' + (d !== last ? md(d) : "") + '</div><div class="grow"><span class="area">' + esc((CAT[x.cat] || CAT["기타"]).label) + "</span>" + esc(x.title) + answersOf(x) + (x.answer ? '<div class="note">답: ' + esc([x.answer.pick, x.answer.text].filter(Boolean).join(" / ")) + "</div>" : "") +
+      var r = '<div class="row1"><div class="d">' + (d !== last ? md(d) : "") + '</div><div class="grow"><span class="area">' + esc((CAT[x.cat] || CAT["기타"]).label) + "</span>" + (x.doneBy === "클실장" && x.kdo ? '<span class="badge kst-ok">🤖 클실장이 끝냄</span> ' : "") + esc(x.title) + answersOf(x) + (x.answer ? '<div class="note">답: ' + esc([x.answer.pick, x.answer.text].filter(Boolean).join(" / ")) + "</div>" : "") +
         '</div><button class="btn sm ghost" data-act="undo" data-id="' + esc(x.id) + '">되돌리기</button></div>';
       last = d; return r;
     }).join("") + "</div>";
@@ -1098,6 +1154,15 @@
       else { var uu0 = x.urls || {}, miss = urlFields(x).filter(function (f) { return f.need && !uu0[f.key]; }), missQ = qList(x).filter(function (q) { return q.need && !uu0[q.key]; }); S.open[id] = false; if (S.view === "find") { clearFind(); S.view = "todo"; LS.set("view", "todo"); } setUser(id, { status: "done", doneAt: nowIso(), doneBy: "사장님" }); window.scrollTo(0, 0); LS.set("scroll", 0); toast(miss.length ? "완료! 올린 주소도 넣어 주시면 클실장이 링크를 채웁니다" : missQ.length ? "완료! 질문 답도 적어 주시면 클실장이 반영합니다" : "완료했습니다", { label: "되돌리기", fn: function () { restoreTask(id); } }); }
       return;
     }
+    if (a === "kdo" && x) {   // 🤖 클투두 — 알 것을 확인하기 전에는 열어서 보여 주기만(원장 261201-93). 할 일 상태는 안 바꾼다(한 일로는 클실장 대조 뒤에만)
+      if (kNeedAck(x)) { S.open[id] = true; LS.set("open", S.open); render(); toast("먼저 노란 '사장님이 아셔야 할 것'을 읽고 [확인했어요]를 눌러 주세요"); return; }
+      var kk = kdoOf(x); if (!kk) return;
+      if (!window.confirm("「" + cut(x.title, 50) + "」\n\n클실장이 대신 합니다: " + (kk.do || kk.t || "") + "\n\n[확인]을 누르면 클실장 작업 대기열에 들어갑니다(하나씩 차례로, 끝나면 게시본을 대조해 '한 일'로 넘깁니다).")) return;
+      setUser(id, { kgo: Date.now() }); kdoHand();
+      toast(S.local ? "클투두에 넣었습니다 — 클실장이 차례대로 합니다" : "클투두에 넣었습니다 — PC 필투두가 이어받아 클실장이 합니다");
+      return;
+    }
+    if (a === "kack" && x) { setUser(id, { kack: Date.now() }); toast(kdoOf(x) ? "확인했습니다 — 이제 제목 옆 [🤖 클투두]를 누르실 수 있습니다" : "확인했습니다"); return; }
     if (a === "snooze" && x) { var n = +t.getAttribute("data-n"); setUser(id, { snoozeTo: addDays(today(), n) }); S.open[id] = false; toast(md(addDays(today(), n)) + "로 미뤘습니다", { label: "되돌리기", fn: function () { setUser(id, { snoozeTo: null }); } }); return; }
     if (a === "unsnooze" && x) { setUser(id, { snoozeTo: null }); return; }
     if (a === "copy" && x) { ev.preventDefault(); copyText(x.copies[+t.getAttribute("data-i")].text); return; }
