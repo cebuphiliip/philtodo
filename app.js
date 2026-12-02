@@ -126,6 +126,27 @@
     var ka = Object.keys(a).filter(function (k) { return a[k] !== undefined; }), kb = Object.keys(b).filter(function (k) { return b[k] !== undefined; });
     return ka.length === kb.length && ka.every(function (k) { return Object.prototype.hasOwnProperty.call(b, k) && same(a[k], b[k]); });
   }
+  /* 서버(jsonb)가 못 받는 글자 — 널 문자 등 제어 문자(탭·줄바꿈 빼고)·짝 없는 서로게이트(반으로 잘린 이모지). 하나만 섞여도
+     그 묶음 전체가 거절돼 12-01 클실장 할 일 경로의 '\0' 한 글자로 13건이 하루 가까이 이 기기에 묶였다(원장 261202-19) */
+  var BADCH = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ud800-\udfff]/;
+  function cleanStr(s) {
+    if (!BADCH.test(s)) return s;
+    var o = "";
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c >= 0xd800 && c <= 0xdbff) { var d = s.charCodeAt(i + 1); if (d >= 0xdc00 && d <= 0xdfff) { o += s.charAt(i) + s.charAt(i + 1); i++; } continue; }
+      if (c >= 0xdc00 && c <= 0xdfff) continue;
+      if (BADCH.test(s.charAt(i))) continue;
+      o += s.charAt(i);
+    }
+    return o;
+  }
+  function cleanData(x) {
+    if (typeof x === "string") return cleanStr(x);
+    if (Array.isArray(x)) return x.map(cleanData);
+    if (x && typeof x === "object") { var o = {}; Object.keys(x).forEach(function (k) { o[cleanStr(k)] = cleanData(x[k]); }); return o; }
+    return x;
+  }
   function keysOf(o) { return isObj(o) ? Object.keys(o).filter(function (k) { return o[k] !== undefined; }) : []; }
   function isUserKey(k) { return GOF[k] !== undefined || UMAP.indexOf(k) >= 0; }
   function maxUt(x) {
@@ -365,11 +386,23 @@
       prune(); save();
       var ids = Object.keys(S.dirty);
       if (!ids.length) return 0;
+      // 서버가 못 받는 글자는 이 기기 것부터 걸러 낸다(원장 261202-19) — 서버 것과 같아져 다시 '보낼 것'이 되지 않게 S.items 도 바꾼다
+      ids.forEach(function (id) { var c = cleanData(S.items[id]); if (!same(c, S.items[id])) S.items[id] = c; });
       var snap = {}; ids.forEach(function (id) { snap[id] = S.items[id]; });
-      var body = ids.map(function (id) { return { user_id: sess.user.id, id: id, data: S.items[id] }; });
-      return api("/rest/v1/pt_items?on_conflict=user_id,id", { method: "POST", auth: true, prefer: "resolution=merge-duplicates,return=minimal", body: body }).then(function () {
-        // 보내는 동안 또 고친 할 일은 '보낼 것' 표시를 남겨 둔다(PT-08) — 고치면 항목이 새 것으로 바뀐다
-        ids.forEach(function (id) { if (S.items[id] === snap[id]) delete S.dirty[id]; }); save(); return ids.length;
+      var up = function (list) { return api("/rest/v1/pt_items?on_conflict=user_id,id", { method: "POST", auth: true, prefer: "resolution=merge-duplicates,return=minimal", body: list.map(function (id) { return { user_id: sess.user.id, id: id, data: S.items[id] }; }) }); };
+      // 보내는 동안 또 고친 할 일은 '보낼 것' 표시를 남겨 둔다(PT-08) — 고치면 항목이 새 것으로 바뀐다
+      var sentOk = function (list) { list.forEach(function (id) { if (S.items[id] === snap[id]) delete S.dirty[id]; }); };
+      return up(ids).then(function () { sentOk(ids); S.badUp = []; save(); return ids.length; }, function (e) {
+        // 서버가 내용 때문에 거절(400)하면 한 건씩 다시 — 한 건 때문에 나머지까지 이 기기에 묶이지 않게. 안 되는 것만 남겨 띠에 이름을 보인다
+        if (e.status !== 400) throw e;
+        var bad = [], n = 0;
+        return ids.reduce(function (p, id) {
+          return p.then(function () { return up([id]).then(function () { sentOk([id]); n++; }, function (e2) { if (e2.status !== 400) throw e2; bad.push(id); }); });
+        }, Promise.resolve()).then(function () {
+          save(); S.badUp = bad;
+          if (bad.length) { var er = new Error("서버가 받지 않는 할 일 " + bad.length + "건" + (n ? "(나머지 " + n + "건은 올림)" : "") + " — " + e.message); er.status = 400; throw er; }
+          return n;
+        });
       });
     }).then(function (sent) {
       S.busy = false;
@@ -401,9 +434,10 @@
         items.forEach(function (x) {
           if (!x || !x.id) return;
           var l = S.items[x.id];
-          if (x.force) { if (l) { S.items[x.id] = applyForce(l, x.force, now); S.dirty[x.id] = 1; } return; }   // 없는 할 일에 완료 표시만 온 경우는 건너뛴다
+          if (x.force) { if (l) { S.items[x.id] = applyForce(l, cleanData(x.force), now); S.dirty[x.id] = 1; } return; }   // 없는 할 일에 완료 표시만 온 경우는 건너뛴다
           if (!l && !x.title) return;
           var n = {};
+          x = cleanData(x);   // 서버가 못 받는 글자는 들어올 때 걸러 둔다(원장 261202-19)
           Object.keys(x).forEach(function (k) { if (x[k] !== undefined && k !== "force" && k !== "uu" && k !== "uut" && !(l && isUserKey(k))) n[k] = x[k]; });
           n.u = Math.max(now, l ? (num(l.u) || 0) + 1 : 0);
           if (!l) { if (n.kind !== "log" && n.kind !== "sess" && !n.status) n.status = "todo"; n.t0 = n.t0 || now; if (n.kind === "task") nNew++; if (n.kind === "check") nChk++; S.items[x.id] = n; }
@@ -668,8 +702,12 @@
     if (S.helperDown) h = '<div class="helperdown"><b>PC 도우미가 꺼져 있습니다.</b> 할 일 체크·동기화는 되지만 클실장이 올린 새 할 일·사진 복사·폴더 열기가 멈춥니다. 클실장에게 <b>"도우미 켜 줘"</b>라고 하시거나, PC를 다시 켜면 자동으로 켜집니다. <button class="btn sm ghost" type="button" onclick="location.reload()">다시 확인</button></div>' + h;
     /* 인터넷이 끊겼거나 서버에 못 올렸으면 맨 위 띠로 알린다 — 고친 것은 이 기기에 보관 중(PT-17) */
     var np = sess ? pendingCount() : 0;
+    // 서버가 내용 때문에 받지 않는 할 일(원장 261202-19) — '연결되면 올라간다'가 아니라 이름을 보이고 클실장에게 알리게 한다
+    var bu = sess && S.syncFail && navigator.onLine !== false ? (S.badUp || []).filter(function (id) { return S.dirty[id] && S.items[id]; }) : [];
     if (sess && (navigator.onLine === false || (S.syncFail && np))) h = '<div class="offband">' + (navigator.onLine === false ? "<b>인터넷이 끊겼습니다.</b> " : "<b>서버에 아직 못 올렸습니다.</b> ") +
-      (np ? "고친 것 " + np + "건은 이 기기에 보관 중이고, 연결되면 바로 올라갑니다." : "보던 화면은 그대로 쓸 수 있고, 연결되면 바로 새로 받습니다.") + (navigator.onLine === false ? "" : ' <button class="btn sm ghost" type="button" data-act="sync">다시 올리기</button>') + "</div>" + h;
+      (np ? "고친 것 " + np + "건은 이 기기에 보관 중" + (bu.length >= np ? "입니다." : "이고, 연결되면 바로 올라갑니다.") : "보던 화면은 그대로 쓸 수 있고, 연결되면 바로 새로 받습니다.") +
+      (bu.length ? " 서버가 받지 않는 할 일: " + bu.slice(0, 3).map(function (id) { return "「" + esc(S.items[id].title || id) + "」"; }).join(", ") + (bu.length > 3 ? " 외 " + (bu.length - 3) + "건" : "") + ' — 클실장에게 <b>"필투두 못 올린 할 일 고쳐"</b>라고 알려 주세요.' : "") +
+      (navigator.onLine === false ? "" : ' <button class="btn sm ghost" type="button" data-act="sync">다시 올리기</button>') + "</div>" + h;
     var ni = $("#navIdea"); if (ni) { var fi = sess ? freshIdeas().length : 0; ni.textContent = fi; ni.style.display = fi ? "" : "none"; }
     chkBtn();
     $("#app").innerHTML = h;
