@@ -206,6 +206,8 @@ mark { background: #ffe066; color: inherit; padding: 0 1px; border-radius: 3px; 
 .hit { font-size: 12.5px; background: #f6f3ec; border-radius: 8px; padding: 4px 8px; margin-top: 5px; word-break: break-all; }
 .hit b { color: var(--mute); margin-right: 4px; }
 .fsum { margin: -2px 0 8px; }
+.fhist { align-items: center; margin-bottom: 6px; }
+.fhist .note { white-space: nowrap; margin-right: 2px; }
 @media (max-width: 560px) { .hs { flex-basis: 120px; max-width: none; } .hs input { font-size: 16px; padding: 5px 0; } }
 
 /* ✔ 체크 화면 — 클실장 보고 */

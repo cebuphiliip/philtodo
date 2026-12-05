@@ -553,6 +553,19 @@
       S.fr = { q: q, rows: (rows || []).map(function (r) { return r.data; }) }; S.fbusy = false; render();
     }).catch(function () { if (S.fq !== q) return; S.fr = { q: q, rows: [], err: 1 }; S.fbusy = false; render(); });
   }
+  /* 최근 찾은 말 5개 — 이 기기에만 둔다(서버에 안 올림). Enter·결과 누름·찾기 칸을 벗어날 때 기억 (원장 261205-84 B①, idea-1119-find) */
+  function fhGet() { var a = LS.get("fhist", []); return Array.isArray(a) ? a : []; }
+  function fhPush(q) { q = String(q || "").trim().replace(/\s+/g, " "); if (terms(q).join("").length < 2) return; LS.set("fhist", [q].concat(fhGet().filter(function (v) { return v !== q; })).slice(0, 5)); }
+  function fhBar() {
+    var a = fhGet(); if (!S.fhshow || S.fq.trim() || !a.length) return "";
+    return '<div class="chips fhist"><span class="note">최근 찾은 말</span>' + a.map(function (v) { return '<button class="chip" type="button" data-act="fhq" data-q="' + esc(v) + '">' + esc(v) + "</button>"; }).join("") + '<button class="chip ghost" type="button" data-act="fhclr">지우기</button></div>';
+  }
+  /* [이 결과 복사] — 찾은 묶음을 새 대화창에 붙여넣으면 클실장이 한 번에 고치거나 정리한다 */
+  function findCopyText() {
+    var L = S.flast || [], fk = S.fk || "전체";
+    return "[필투두 찾기 결과] “" + S.fq.trim() + "” " + L.length + "건" + (fk !== "전체" ? " (" + fk + "만)" : "") + "\n아래 묶음을 한 번에 고치거나 정리해 주세요.\n\n" +
+      L.map(function (r, i) { return (i + 1) + ". " + r; }).join("\n") + "\n\n할 일: ";
+  }
   function clearFind() { S.fq = ""; S.fr = null; S.fbusy = false; clearTimeout(ftm); var fi = $("#fq"); if (fi) fi.value = ""; }
   function viewFind() {
     var ts = terms(S.fq), h = "<h1>🔍 찾기</h1>";
@@ -578,10 +591,18 @@
     var KO = { check: -1, ktask: 0, sess: 1, log: 2 };
     G.kl.sort(function (a, b) { return (KO[a.kind] || 0) - (KO[b.kind] || 0) || (b.date || "").localeCompare(a.date || "") || (b.t0 || 0) - (a.t0 || 0); });
     var total = G.todo.length + G.idea.length + G.done.length + G.kl.length, f = S.fk;
+    var ST = { todo: "할 일", doing: "진행중", done: "한 일", cancel: "취소" }, FL = [];
+    function urlsOf(x) { var u = x.urls || {}; return Object.keys(u).filter(function (k) { return isLink(u[k]); }).map(function (k) { return u[k]; }); }
+    function fline(kind, x, extra) { var d = x.doneAt || x.due || x.date || (x.t0 ? ymd(new Date(x.t0)) : ""), us = urlsOf(x); return "[" + kind + "] " + x.id + " · " + (x.title || "") + (extra ? " · " + extra : "") + (d ? " · " + String(d).slice(0, 10) : "") + (us.length ? " · " + us.join(" ") : ""); }
+    if (f === "전체" || f === "할 일") G.todo.forEach(function (x) { FL.push(fline("할 일", x, ST[x.status || "todo"] || x.status)); });
+    if (f === "전체" || f === "💡 아이디어") G.idea.forEach(function (e) { FL.push("[" + (e.d.t === "아이디어" ? "💡 아이디어" : "실장 제안") + "] " + e.x.id + " #" + (e.i + 1) + " · " + e.d.text + (e.r ? " · 반응 " + ((REACT.filter(function (o) { return o[0] === e.r; })[0] || [0, e.r])[1]) : "")); });
+    if (f === "전체" || f === "한 일") G.done.forEach(function (x) { FL.push(fline("한 일", x, ST[x.status] || x.status)); });
+    if (f === "전체" || f === "클실장") G.kl.forEach(function (x) { FL.push(fline("클실장", x, x.state || "")); });
+    S.flast = FL;
     h += '<div class="chips">' + [["전체", total], ["할 일", G.todo.length], ["💡 아이디어", G.idea.length], ["한 일", G.done.length], ["클실장", G.kl.length]].map(function (c) {
       return '<button class="chip' + (f === c[0] ? " on" : "") + '" data-fk="' + c[0] + '">' + c[0] + " " + c[1] + "</button>";
     }).join("") + "</div>";
-    h += '<p class="note fsum">“' + esc(S.fq) + "” " + total + "건" + (S.fbusy ? " · 60일 지난 기록도 서버에서 찾는 중…" : fr && fr.err ? " · 서버 검색 실패(이 기기 것만)" : fr ? " · 60일 지난 기록까지 함께 찾았습니다" : "") + "</p>";
+    h += '<p class="note fsum">“' + esc(S.fq) + "” " + total + "건" + (S.fbusy ? " · 60일 지난 기록도 서버에서 찾는 중…" : fr && fr.err ? " · 서버 검색 실패(이 기기 것만)" : fr ? " · 60일 지난 기록까지 함께 찾았습니다" : "") + (total ? ' <button class="btn sm ghost" type="button" data-act="fcopy">이 결과 복사</button>' : "") + "</p>";
     if (!total) return h + '<div class="empty">' + (S.fbusy ? "찾는 중…" : "“" + esc(S.fq) + "”이(가) 들어간 것이 없습니다. 낱말을 줄이거나 바꿔 보세요.") + "</div>";
     function sec(key, title, sub, html) { if (f !== "전체" && f !== key) return ""; return '<div class="sec"><h2>' + title + '</h2><span class="cnt">' + sub + "</span></div>" + html; }
     function cap(arr, n) { return arr.length > n ? arr.slice(0, n) : arr; }
@@ -699,6 +720,7 @@
     /* 화면 하나가 오류로 멈추면 앱 전체가 그대로 굳어 '검색이 안 된다'로 보인다 — 오류를 화면에 알리고 나머지는 계속 (원장 261121-50) */
     try { h = v === "find" ? viewFind() : v === "check" ? viewCheck() : v === "done" ? viewDone() : v === "kl" ? viewKl() : v === "set" ? viewSet() : v === "idea" ? viewIdeas() : viewTodo(); }
     catch (e) { if (window.console) console.error(e); h = '<div class="card"><h2>화면을 그리다 문제가 생겼습니다</h2><p class="note">' + esc(e && e.message || e) + '</p><p class="note">맨 위 메뉴로 다른 화면에 갔다가 다시 와 보시고, 계속되면 이 문장을 클실장에게 알려 주세요.</p></div>'; }
+    h = fhBar() + h;
     if (S.helperDown) h = '<div class="helperdown"><b>PC 도우미가 꺼져 있습니다.</b> 할 일 체크·동기화는 되지만 클실장이 올린 새 할 일·사진 복사·폴더 열기가 멈춥니다. 클실장에게 <b>"도우미 켜 줘"</b>라고 하시거나, PC를 다시 켜면 자동으로 켜집니다. <button class="btn sm ghost" type="button" onclick="location.reload()">다시 확인</button></div>' + h;
     /* 인터넷이 끊겼거나 서버에 못 올렸으면 맨 위 띠로 알린다 — 고친 것은 이 기기에 보관 중(PT-17) */
     var np = sess ? pendingCount() : 0;
@@ -1179,7 +1201,7 @@
     if (a === "saveall") { saveAll(); return; }
     if (id && !x) { [S.remote.done, S.remote.log, S.fr && S.fr.rows].forEach(function (arr) { (arr || []).forEach(function (r) { if (r.id === id) x = S.items[id] = r; }); }); }
     if (a === "expand") { S.open[id] = !S.open[id]; LS.set("open", S.open); render(); return; }
-    if (a === "goto") { ev.preventDefault(); goTask(id); return; }
+    if (a === "goto") { ev.preventDefault(); if (S.view === "find") fhPush(S.fq); goTask(id); return; }
     /* '한 일'의 되돌리기는 되돌리기만 한다(누를 때마다 완료↔할 일이 바뀌지 않게) — 되돌린 뒤 그 할 일이 어디 있는지 바로 보여 준다 (원장 261121-50) */
     if (a === "undo" && x) {
       if (x.status === "done" || x.status === "cancel") restoreTask(id);
@@ -1234,6 +1256,9 @@
     if (a === "zoom") { var z = document.createElement("div"); z.className = "zoom"; z.innerHTML = '<img src="' + esc(t.getAttribute("data-src")) + '">'; z.onclick = function () { z.remove(); }; document.body.appendChild(z); return; }
     if (a === "pick" && x) { var o = x.choice.opts[+t.getAttribute("data-i")], an = Object.assign({}, x.answer || {}); an.pick = an.pick === o ? null : o; an.at = nowIso(); setUser(id, { answer: an }); S.open[id] = true; render(); toast(an.pick ? "답을 저장했습니다 — 할 일을 다 마치면 맨 아래 [✓ 했어요]를 눌러 주세요" : "고른 답을 지웠습니다"); return; }   // 11-22 사장님(원장 261122-45): 결정·답은 저장만 — '한 일'로는 [✓ 했어요]로만 넘어간다
     if (a === "rsearch") { remoteSearch(t.getAttribute("data-k")); return; }
+    if (a === "fhq") { var fv = t.getAttribute("data-q"), fe = $("#fq"); if (fe) fe.value = fv; S.fhshow = false; fqSet(fv); fhPush(fv); findRemote(); return; }
+    if (a === "fhclr") { LS.set("fhist", []); S.fhshow = false; render(); return; }
+    if (a === "fcopy") { fhPush(S.fq); copyText(findCopyText()).then(function () { toast("복사했습니다 — 새 대화창에 붙여넣고 맨 아래 '할 일:'만 적어 주세요"); }); return; }
     if (a === "sync") { doSync(); return; }
     if (a === "logout") { logout(); return; }
     if (a === "login") {
@@ -1259,7 +1284,7 @@
   var frt = 0;
   /* 찾기 칸 글자 → 찾기 화면. 글자를 칠 때(input)·한글 조합이 끝날 때(compositionend)·Enter 때 모두 같은 길로 (원장 261121-50) */
   function fqSet(v) {
-    S.fq = v; S.fk = S.fk || "전체";
+    S.fq = v; S.fk = S.fk || "전체"; if (v.trim()) S.fhshow = false;
     if (S.fq.trim()) { if (S.view !== "find") { S.fprev = S.view; S.view = "find"; S.fk = "전체"; window.scrollTo(0, 0); } }
     else if (S.view === "find") { S.view = S.fprev || "todo"; }
     clearTimeout(frt); frt = setTimeout(render, 120);
@@ -1282,11 +1307,14 @@
     if (ev.isComposing || ev.inputType === "insertCompositionText") return;  // 한글 조합 중에는 다시 그리지 않는다(자모가 낱자로 떨어짐) — 조합이 끝나면 compositionend 가 다시 그린다
     st = setTimeout(function () { var pos = t.selectionStart; render(); var n = $("#" + t.id); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { } } }, 350);
   });
+  /* 빈 찾기 칸을 누르면 최근 찾은 말 5개를 보여 주고, 칸을 벗어나면 지금 낱말을 기억한다(버튼 누를 시간을 두고 숨김) */
+  document.addEventListener("focusin", function (ev) { if (ev.target && ev.target.id === "fq" && !ev.target.value.trim() && fhGet().length) { S.fhshow = true; render(); } });
+  document.addEventListener("focusout", function (ev) { if (!ev.target || ev.target.id !== "fq") return; fhPush(ev.target.value); setTimeout(function () { if (S.fhshow) { S.fhshow = false; render(); } }, 300); });
   document.addEventListener("keydown", function (ev) {
     var tg = ev.target, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName || "") || tg.isContentEditable;
     if (tg.id === "fq") {
       /* 한글 입력 중(조합 중) Enter 는 글자를 확정하는 키 — 이때 칸을 빠져나가면 마지막 글자가 안 들어가 찾기가 안 됐다 (원장 261121-50) */
-      if (ev.key === "Enter" && !ev.isComposing && ev.keyCode !== 229) { ev.preventDefault(); fqSet(tg.value); findRemote(); }
+      if (ev.key === "Enter" && !ev.isComposing && ev.keyCode !== 229) { ev.preventDefault(); fqSet(tg.value); fhPush(tg.value); findRemote(); }
       if (ev.key === "Escape") { var back = S.view === "find" ? (S.fprev || "todo") : S.view; clearFind(); S.view = back; render(); tg.blur(); }
       return;
     }
