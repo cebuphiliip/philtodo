@@ -617,7 +617,7 @@
       h += sec("클실장", "클실장", G.kl.length + "건" + (G.kl.length > 150 ? " · 앞 150건 — 낱말을 더 넣으면 좁혀집니다" : ""), '<div class="card list">' + cap(G.kl, 150).map(function (x) {
         var d = x.kind === "log" ? x.date : x.due || (x.t0 ? ymd(new Date(x.t0)) : "");
         return '<div class="row1"><div class="d">' + (d ? md(d) : "") + '</div><div class="grow"><details><summary><span class="area">' + esc(KN[x.kind] || "기록") + (x.area ? " · " + esc(x.area) : "") + "</span>" + mark(esc(x.title)) + (x.state ? ' <span class="badge">' + esc(x.state) + "</span>" : "") + "</summary>" +
-          (x.detail ? "<div>" + mark(linkify(x.detail)) + "</div>" : "") + (x.why ? '<div class="note">' + mark(esc(x.why)) + "</div>" : "") + (x.kind === "sess" ? ideasBox(x) : "") + "</details>" + snip(x) + "</div></div>";
+          (x.detail ? "<div>" + mark(linkify(x.detail)) + "</div>" : "") + (x.why ? '<div class="note">' + mark(linkify(x.why)) + "</div>" : "") + (x.kind === "sess" ? ideasBox(x) : "") + "</details>" + snip(x) + "</div></div>";
       }).join("") + "</div>");
     }
     return h;
@@ -812,7 +812,7 @@
       (x.answer ? '<span class="badge">답함</span>' : "") + (ql.length ? '<span class="badge q' + (qn >= ql.length ? " all" : "") + '">질문 ' + (qn ? qn + "/" : "") + ql.length + (qn >= ql.length ? " 답함" : "") + "</span>" : "") +
       (x.ideas && x.ideas.length ? '<span class="badge idea">💡 제안·아이디어 ' + x.ideas.length + "</span>" : "") + "</div>";
     /* 접힌 카드의 설명은 폰에서 2줄까지만(PT-13) — 넘치면 render 가 '… 더보기'를 단다. 찾기 화면·펼친 카드는 다 보인다 */
-    if (x.why) h += '<div class="why' + (!op && S.view !== "find" ? " clamp" : "") + '">' + mark(esc(x.why)) + "</div>";
+    if (x.why) h += '<div class="why' + (!op && S.view !== "find" ? " clamp" : "") + '">' + mark(linkify(x.why)) + "</div>";
     if (S.view === "find") h += snip(x);
     h += "</div></div>";
     if (op) h += body(x);
@@ -857,7 +857,7 @@
     }
     if (x.choice) {
       var a = x.answer || {};
-      h += '<h3>결정</h3><div class="choice">' + (x.choice.q ? '<div class="q">' + esc(x.choice.q) + "</div>" : "") + '<div class="opts">' +
+      h += '<h3>결정</h3><div class="choice">' + (x.choice.q ? '<div class="q">' + linkify(x.choice.q) + "</div>" : "") + '<div class="opts">' +
         (x.choice.opts || []).map(function (o, i) { return '<button class="' + (a.pick === o ? "on" : "") + '" data-act="pick" data-id="' + id + '" data-i="' + i + '">' + (a.pick === o ? "✓ " : "") + esc(o) + "</button>"; }).join("") +
         '</div><p class="note" style="margin:8px 0 4px">직접 답하기(고르기 대신·덧붙이기)</p><textarea data-act="ans" data-id="' + id + '" placeholder="예: 1번으로 하되 금액은 빼 줘">' + esc(draftOf("ans", x.id, "", a.text || "")) + "</textarea>" +
         (a.at ? '<p class="note">답한 시각 ' + esc(a.at.replace("T", " ").slice(0, 16)) + " — 클실장이 다음 작업 때 반영합니다.</p>" : "") + "</div>";
