@@ -330,54 +330,7 @@
         .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) { delete KHAND[key]; if (j.msg) toast(j.msg); } }, function () { delete KHAND[key]; });
     });
   }
-  /* ---------- 📨 메모 바로 처리 (2026-12-23 사장님 결정 "그렇게 해", 원장 261223-119·134) ----------
-     사장님이 메모 칸 아래 [클실장에게 바로 보내기]를 누르면 메모를 저장하고 mgo{at 누른 시각, text 보낸 글}(사장님 몫 — UGRP·서버 pt_merge)를 남긴다.
-     폰에서도 되게 PC 도우미에 직접 보내지 않는다 — 서버(Supabase)에 남기면 PC 도우미(server.py 11번)가 30초마다 읽어 클실장 작업 창을 하나씩 띄운다.
-     mre(클실장 몫) = 도우미가 적는 진행·답 {s: wait|run|ok|ask|fail, go: 그때의 mgo.at, at, text, msg}. 할 일 상태는 바꾸지 않는다([✓ 했어요]는 사장님만). */
-  var MRE_LABEL = { wait: "클실장 대기", run: "클실장 처리 중", ok: "클실장 답 옴", ask: "클실장 답 옴 · 확인 필요", fail: "클실장 못 함" };
-  function mState(x) {
-    var g = x && isObj(x.mgo) ? x.mgo : null; if (!g || !num(g.at)) return null;
-    var r = isObj(x.mre) ? x.mre : null;
-    if (r && (num(r.go) || 0) >= g.at) return { s: MRE_LABEL[r.s] ? r.s : "wait", r: r, g: g };
-    return { s: "wait", g: g };
-  }
-  function mAnswered(st) { return !!st && (st.s === "ok" || st.s === "ask" || st.s === "fail"); }
-  function mSeenMap() { var m = LS.get("mseen", {}); return isObj(m) ? m : {}; }
-  function mUnseen(x) { var st = mState(x); return mAnswered(st) && (num(mSeenMap()[x.id]) || 0) < (num(st.r.at) || 1); }
-  function mSee(id) { var x = S.items[id], st = x && mState(x); if (!mAnswered(st)) return; var m = mSeenMap(); m[id] = num(st.r.at) || Date.now(); var ks = Object.keys(m); if (ks.length > 300) ks.slice(0, ks.length - 300).forEach(function (k) { delete m[k]; }); LS.set("mseen", m); }
-  function mBadge(x) { var st = mState(x); return st ? ' <span class="badge mre-' + st.s + (mAnswered(st) && mUnseen(x) ? " new" : "") + '">' + MRE_LABEL[st.s] + "</span>" : ""; }
-  function mBox(x) {
-    var id = esc(x.id), st = mState(x), busy = st && (st.s === "wait" || st.s === "run");
-    var h = '<div class="mgo"><button type="button" class="btn sm mgo-btn" data-act="mgo" data-id="' + id + '"' + (busy ? " disabled" : "") + ">📨 클실장에게 바로 보내기</button>" +
-      '<span class="note">' + (busy ? "보냈습니다 — 답이 오면 여기에 달립니다." : "누르면 이 메모가 클실장에게 바로 갑니다 — 몇 분 안에 여기에 답이 달립니다.") + "</span></div>";
-    if (!st) return h;
-    var sent = '<div class="note msent">보낸 메모(' + esc(hm(st.g.at)) + "): " + esc(cut(st.g.text, 200)) + "</div>";
-    if (st.s === "wait") return h + '<div class="mre mre-wait"><b>⏳ 대기 중</b>' + sent + '<p class="note">' + (st.r && st.r.msg ? esc(st.r.msg) : "PC 필투두 도우미가 읽어 가면 클실장이 바로 시작합니다. PC가 꺼져 있으면 켜질 때 처리합니다.") + "</p></div>";
-    if (st.s === "run") return h + '<div class="mre mre-run"><b>✍ 클실장이 지금 처리하고 있습니다</b>' + (st.r.at ? " (" + esc(hm(st.r.at)) + " 시작)" : "") + sent + "</div>";
-    return h + '<div class="mre mre-' + st.s + '"><b>' + (st.s === "ok" ? "💬 클실장 답" : st.s === "ask" ? "💬 클실장 답 — 사장님 확인이 필요합니다" : "💬 클실장 답 — 이번엔 못 했습니다") + "</b>" + (st.r.at ? ' <span class="note">' + esc(hm(st.r.at)) + "</span>" : "") +
-      '<div class="mt">' + linkify(st.r.text || st.r.msg || "") + "</div>" + sent +
-      (mUnseen(x) ? '<button type="button" class="btn sm ghost" data-act="msee" data-id="' + id + '">답 확인했어요</button>' : "") + "</div>";
-  }
-  /* 할 일 첫 화면 맨 위 띠 — 아직 확인 안 한 클실장 답(이 기기 기준) */
-  function mStrip() {
-    var xs = Object.keys(S.items).map(function (k) { return S.items[k]; }).filter(mUnseen);
-    if (!xs.length) return "";
-    xs.sort(function (a, b) { return (num(mState(b).r.at) || 0) - (num(mState(a).r.at) || 0); });
-    return '<div class="mstrip"><b>💬 클실장 답 ' + xs.length + "</b>" + xs.slice(0, 5).map(function (x) { return '<button type="button" class="chip" data-act="mgoto" data-id="' + esc(x.id) + '">' + esc(cut(x.title, 26)) + "</button>"; }).join("") + (xs.length > 5 ? '<span class="note">외 ' + (xs.length - 5) + "건</span>" : "") + "</div>";
-  }
-  var MTOLD = {};
-  function mreToast(first) {
-    var xs = Object.keys(S.items).map(function (k) { return S.items[k]; }).filter(mUnseen).filter(function (x) { var key = x.id + "|" + mState(x).r.at; if (MTOLD[key]) return false; MTOLD[key] = 1; return true; });
-    if (!xs.length || first) return;
-    var x = xs[0]; toast("클실장 답이 왔습니다 — " + cut(x.title, 24) + (xs.length > 1 ? " 외 " + (xs.length - 1) + "건" : ""), { label: "보기", fn: function () { mGoto(x.id); } });
-  }
-  function mGoto(id) {
-    var x = S.items[id]; if (!x) return;
-    mSee(id); S.open[id] = true; LS.set("open", S.open);
-    if (x.kind === "check") { clearFind(); S.view = "check"; if (x.status === "done") { S.open.sec_ckread = true; LS.set("open", S.open); } render(); var el = document.getElementById("c_" + id); if (el && el.scrollIntoView) el.scrollIntoView({ block: "center" }); return; }
-    if (x.status === "done" || x.status === "cancel") { render(); toast("이미 '한 일'로 넘어간 할 일입니다 — 맨 위 🔍 찾기에서 제목으로 찾으시면 답이 보입니다"); return; }
-    goTask(id);
-  }
+  /* 📨 메모 바로 처리([클실장에게 바로 보내기], 12-23~12-26)는 사장님 말씀으로 없앴다(원장 261226-93) — '클실장에게 메모'만 남기고, 급한 것은 사장님이 클로드 대화창에 직접 넣으신다. */
 
   /* 🔗 짝 링크 자동 수정(2026-12-13 사장님 상시 지시, 원장 261213-40): '오늘 올릴 것'(today-YYYY-MM-DD)에 올린 주소를 넣고 [했어요]를 누르면
      PC 필투두(도우미 연결)가 도우미 클투두 대기열(/api/kdo)에 '짝 링크 넣기'로 넘긴다. 누른 시각+주소 묶음으로 한 번만(주소를 고치면 새 작업).
@@ -481,7 +434,7 @@
       if (S.syncFail) { S.syncFail = false; got = got || 1; }   // 띠(PT-17)를 거두려고 한 번 다시 그린다
       msg("동기화 완료 " + new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) + " · 받은 것 " + got + " · 보낸 것 " + sent);
       if (got) { render(); if (freshC && !first) chkToast(freshC); else if (fresh0 && !first) toast("클실장이 새 할 일 " + fresh0 + "건을 올렸습니다"); }
-      badge(); markSave(); outbox(); kdoHand(); xlHand(); mreToast(first);
+      badge(); markSave(); outbox(); kdoHand(); xlHand();
       if (again || Object.keys(S.dirty).length) { again = false; syncSoon(); }
     }).catch(function (e) { S.busy = false; again = false; msg("동기화 실패: " + koErr(e.message || String(e))); markSave(); if (!S.syncFail && sess) { S.syncFail = true; render(); } });
   }
@@ -826,7 +779,6 @@
     var doneToday = Object.keys(S.items).map(function (k) { return S.items[k]; }).filter(function (x) { return x.kind === "task" && x.status === "done" && (x.doneAt || "").slice(0, 10) === td; }).length;
     var nc = newChecks(), hc = nc.filter(function (x) { return x.lv === 1; }).length;
     var h = nc.length ? '<button type="button" class="ckstrip' + (hc ? " hot" : "") + '" data-view="check"><b>체크 ' + nc.length + "</b><span>" + (hc ? "급한 보고 " + hc + "건 — " : "") + "클실장이 꼭 알려 드릴 것이 있습니다</span><i>보기 →</i></button>" : "";
-    h += mStrip();
     /* 진행중 칸 — 누르면 진행중 할 일만, 다시 누르면 전체 (2026-11-21 사장님, 원장 261121-37) */
     var prog = all.filter(progOf), pOn = S.mode === "prog", mOn = S.mode === "must", nStall = prog.filter(function (x) { return progOf(x).stall; }).length;
     /* 요약 칸 글자: lg = PC, sh = 폰(한 줄에 다 들어가게 짧게 — 2026-11-24 전수조사 PT-13) */
@@ -879,7 +831,7 @@
       : '<button class="chk" data-act="toggle" data-head="1" data-id="' + esc(x.id) + '" title="했어요">✓</button>';
     var ql = qList(x), qn = ql.filter(function (q) { return (x.urls || {})[q.key]; }).length;
     var h = '<div class="card task' + (done ? " done" : "") + (pg ? " prog" : "") + '" id="c_' + esc(x.id) + '"><div class="head">' + box + '<div class="grow" data-act="expand" data-id="' + esc(x.id) + '">';
-    h += '<div class="t">' + (pg ? '<span class="badge prog">진행중 ' + pg.n + "/" + pg.of + "</span> " + (pg.stall ? '<span class="badge stall" title="마지막으로 손대신 날 ' + md(ymd(new Date(x.uu))) + '">멈춤 ' + pg.stall + "일</span> " : "") : "") + (isNew ? '<span class="badge new">새</span> ' : "") + (x.status === "cancel" ? '<span class="badge">취소됨</span> ' : "") + (pg ? '<span class="hl">' + mark(esc(x.title)) + "</span>" : mark(esc(x.title))) + kdoHead(x) + mBadge(x) + "</div>";
+    h += '<div class="t">' + (pg ? '<span class="badge prog">진행중 ' + pg.n + "/" + pg.of + "</span> " + (pg.stall ? '<span class="badge stall" title="마지막으로 손대신 날 ' + md(ymd(new Date(x.uu))) + '">멈춤 ' + pg.stall + "일</span> " : "") : "") + (isNew ? '<span class="badge new">새</span> ' : "") + (x.status === "cancel" ? '<span class="badge">취소됨</span> ' : "") + (pg ? '<span class="hl">' + mark(esc(x.title)) + "</span>" : mark(esc(x.title))) + kdoHead(x) + "</div>";
     h += '<div class="meta">' + catChip(x.cat) + (x.due ? '<span class="due' + (x.due < td && !done ? " late" : "") + '">' + (x.due < td && !done ? "기한 지남 " : "") + md(x.due) + (x.dueNote ? " " + esc(x.dueNote) : "") + "</span>" : "") +
       (x.mins ? "<span>약 " + x.mins + "분</span>" : "") + (x.biz ? "<span>" + esc(x.biz) + "</span>" : "") + (x.snoozeTo && x.snoozeTo > td ? "<span>" + md(x.snoozeTo) + "까지 미룸</span>" : "") +
       (x.answer ? '<span class="badge">답함</span>' : "") + (ql.length ? '<span class="badge q' + (qn >= ql.length ? " all" : "") + '">질문 ' + (qn ? qn + "/" : "") + ql.length + (qn >= ql.length ? " 답함" : "") + "</span>" : "") +
@@ -935,7 +887,7 @@
         '</div><p class="note" style="margin:8px 0 4px">직접 답하기(고르기 대신·덧붙이기)</p><textarea data-act="ans" data-id="' + id + '" placeholder="예: 1번으로 하되 금액은 빼 줘">' + esc(draftOf("ans", x.id, "", a.text || "")) + "</textarea>" +
         (a.at ? '<p class="note">답한 시각 ' + esc(a.at.replace("T", " ").slice(0, 16)) + " — 클실장이 다음 작업 때 반영합니다.</p>" : "") + "</div>";
     }
-    h += '<h3>클실장에게 메모</h3><textarea data-act="note" data-id="' + id + '" placeholder="예: 이건 다음 주로 / 사진 바꿔 줘">' + esc(draftOf("note", x.id, "", x.note || "")) + "</textarea>" + mBox(x);
+    h += '<h3>클실장에게 메모</h3><textarea data-act="note" data-id="' + id + '" placeholder="예: 이건 다음 주로 / 사진 바꿔 줘">' + esc(draftOf("note", x.id, "", x.note || "")) + "</textarea>";
     h += '<div class="req"><button class="btn sm ghost" data-act="req" data-id="' + id + '">✎ 고칠 것 있으면 — 이 할 일 통째로 복사</button><span class="note">새 대화창에 붙여넣고 고칠 점만 적으시면 클실장이 묻지 않고 고쳐서 여기에 다시 올립니다. 문단 하나만이면 줄 끝 ⧉</span></div>';
     h += '<div class="foot2">' + (x.status === "done" || x.status === "cancel" ? '<button class="btn sm ghost" data-act="toggle" data-id="' + id + '">다시 할 일로</button>' :
       '<button class="btn ok" data-act="toggle" data-id="' + id + '">✓ 했어요</button><button class="btn sm ghost" data-act="snooze" data-n="1" data-id="' + id + '">내일로</button><button class="btn sm ghost" data-act="snooze" data-n="7" data-id="' + id + '">다음 주로</button>' +
@@ -986,7 +938,7 @@
     var h = '<div class="card ck lv' + lv + (read ? " read" : "") + '" id="c_' + id + '"><div class="ckh"><span class="lv">' + (lv === 1 ? "급함" : "알림") + "</span>" +
       (x.t0 ? '<span class="when">' + hm(x.t0) + "</span>" : "") + (x.biz ? '<span class="bz">' + esc(x.biz) + "</span>" : "") + (read ? '<span class="when">확인 ' + esc(md((x.doneAt || "").slice(0, 10))) + "</span>" : "") +
       (ro ? '<span class="rk r-' + ro[2] + '">' + ro[1] + "</span>" : "") + "</div>";
-    h += '<div class="t">' + esc(x.title) + mBadge(x) + "</div>";
+    h += '<div class="t">' + esc(x.title) + "</div>";
     if (!open) return h + '<button class="btn sm ghost ckmore" data-act="expand" data-id="' + id + '">펼쳐 보기</button></div>';
     if (x.detail) h += '<div class="ckb">' + linkify(x.detail) + "</div>";
     if (x.links && x.links.length) h += linkBtns(x.links);
@@ -997,7 +949,7 @@
       : read ? '<button class="btn sm ghost" data-act="ckseen" data-id="' + id + '">안 읽은 것으로</button>' : '<button class="btn ok" data-act="ckseen" data-id="' + id + '">✓ 확인했어요</button>') +
       '<button class="btn sm ghost" data-act="ckcopy" data-id="' + id + '" title="복사해서 새 대화창에 붙여넣고 클실장과 더 얘기하기">⧉ 클실장과 얘기하기</button>' +
       (read && open ? '<button class="btn sm ghost" data-act="expand" data-id="' + id + '">접기</button>' : "") + "</div>";
-    h += '<details class="ckn"' + (x.note || mState(x) || S.drafts[dk("note", x.id, "")] != null ? " open" : "") + '><summary class="note">클실장에게 한마디(선택)</summary><textarea data-act="note" data-id="' + id + '" placeholder="예: 알겠어, 다음 주에 처리하자 / 이건 더 자세히 알려 줘">' + esc(draftOf("note", x.id, "", x.note || "")) + "</textarea>" + mBox(x) + "</details>";
+    h += '<details class="ckn"' + (x.note || S.drafts[dk("note", x.id, "")] != null ? " open" : "") + '><summary class="note">클실장에게 한마디(선택)</summary><textarea data-act="note" data-id="' + id + '" placeholder="예: 알겠어, 다음 주에 처리하자 / 이건 더 자세히 알려 줘">' + esc(draftOf("note", x.id, "", x.note || "")) + "</textarea>" + "</details>";
     return h + "</div>";
   }
   function viewCheck() {
@@ -1295,17 +1247,6 @@
       toast(S.local ? "클투두에 넣었습니다 — 클실장이 차례대로 합니다" : "클투두에 넣었습니다 — PC 필투두가 이어받아 클실장이 합니다");
       return;
     }
-    if (a === "mgo" && x) {   // 📨 메모 바로 처리 — 메모 저장 + 보낸 시각·글만 남긴다(나머지는 그대로). PC 도우미가 서버에서 읽어 간다
-      var mta = document.querySelector('textarea[data-act="note"][data-id="' + String(id).replace(/["\\]/g, "\\$&") + '"]'), mtx = String(mta ? mta.value : (x.note || "")).trim(), mst = mState(x);
-      if (!mtx) { toast("메모를 먼저 적어 주세요 — 적은 글이 클실장에게 그대로 갑니다"); if (mta) mta.focus(); return; }
-      if (mst && (mst.s === "wait" || mst.s === "run")) { toast("이미 보냈습니다 — 클실장 답을 기다리는 중입니다"); return; }
-      delete S.drafts[dk("note", id, "")]; LS.set("drafts", S.drafts);
-      setUser(id, { note: mtx, mgo: { at: Date.now(), text: mtx } });
-      toast(S.local ? "클실장에게 보냈습니다 — 몇 분 안에 이 카드에 답이 달립니다" : "클실장에게 보냈습니다 — PC가 켜져 있으면 몇 분 안에 답이 달립니다");
-      return;
-    }
-    if (a === "msee" && x) { mSee(id); render(); return; }
-    if (a === "mgoto" && x) { mGoto(id); return; }
     if (a === "kack" && x) { setUser(id, { kack: Date.now() }); toast(kdoOf(x) ? "확인했습니다 — 이제 제목 옆 [🤖 클투두]를 누르실 수 있습니다" : "확인했습니다"); return; }
     if (a === "snooze" && x) { var n = +t.getAttribute("data-n"); setUser(id, { snoozeTo: addDays(today(), n) }); S.open[id] = false; toast(md(addDays(today(), n)) + "로 미뤘습니다", { label: "되돌리기", fn: function () { setUser(id, { snoozeTo: null }); } }); return; }
     if (a === "unsnooze" && x) { setUser(id, { snoozeTo: null }); return; }
