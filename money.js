@@ -1,7 +1,7 @@
 /* 필투두 '돈' 탭 (2026-12-27 사장님, 원장 261227-103·104)
    받은 돈·해외송금·현지 결제·지출을 사진(찍기·파일)과 함께 올린다. 클실장이 사진을 읽어 날짜·금액·상대를 채우고 장부로 정리한다.
    데이터: Supabase 표 pt_money(로그인한 본인 것만), 사진: 비공개 저장소 pt-money/<내 계정>/…
-   PC 앱에서는 도우미(server.py /api/money/…)로 사진·기록 사본을 twowings/돈장부/ 에 내려 둔다 — 클실장이 그 사본을 읽는다.
+   PC 앱에서는 도우미(server.py /api/money/…)로 사진·기록 사본을 D:/AI작업/필립세무사/ 에 내려 둔다(원장 261227-115) — 클실장이 그 사본을 읽는다.
    app.js 와는 window.PT_APP 다리로만 이어진다(할 일 합치기·동기화 코드는 건드리지 않는다). */
 (function () {
   "use strict";
@@ -165,7 +165,7 @@
       '<div class="mny-add">' +
       '<label class="btn mny-cam"><input type="file" accept="image/*" capture="environment" data-mfile="cam" hidden' + dis + ">📷 사진 찍기</label>" +
       '<label class="btn ghost"><input type="file" accept="image/*,application/pdf,.xlsx,.xls,.csv" multiple data-mfile="pick" hidden' + dis + ">🖼 파일 고르기</label></div>" +
-      (pics ? '<div class="mny-pics">' + pics + "</div>" : '<p class="note">송금 캡처·인보이스·영수증을 찍거나 고르면 됩니다. 여러 장도 됩니다. 은행 거래 내역(엑셀·PDF)은 [내역 파일]을 고르고 올려 주세요.</p>') +
+      (pics ? '<div class="mny-pics">' + pics + "</div>" : '<p class="note">송금 캡처·인보이스·영수증을 찍거나 고르면 됩니다. 여러 장도 됩니다. 은행 거래 내역(엑셀·PDF)은 [내역 파일]을 고르고 올려 주세요. PC에서는 파일을 이 화면에 끌어다 놓거나, 캡처를 복사해 Ctrl+V 로 붙여도 됩니다.</p>') +
       '<p class="note mny-opt">아래 칸은 비워 두셔도 됩니다 — 클실장이 사진을 읽어 채웁니다.</p>' +
       '<div class="mny-row"><label>날짜<input type="date" data-mf="day" value="' + esc(f.day) + '"></label>' +
       '<label class="grow">금액<span class="mny-amt"><input type="text" inputmode="decimal" data-mf="amount" placeholder="비워 두면 사진에서 읽음" value="' + esc(f.amount) + '">' + curSel(f.cur, 'data-mf="cur"') + "</span></label></div>" +
@@ -261,6 +261,28 @@
     var t = ev.target; if (!t || !t.getAttribute) return;
     var f = t.getAttribute("data-mf"); if (f) { M.form[f] = t.value; return; }
     var e = t.getAttribute("data-me"); if (e) { var ed = M.edit[t.getAttribute("data-id")]; if (ed) ed[e] = t.value; }
+  });
+
+  /* ---------- 끌어다 놓기·붙여넣기(PC) — 돈 탭 화면 어디에 놓아도 '올리기' 칸에 들어간다 (원장 261227-118) ---------- */
+  function hasFiles(ev) { var dt = ev.dataTransfer; if (!dt) return false; var t = dt.types || []; for (var i = 0; i < t.length; i++) if (t[i] === "Files") return true; return false; }
+  function onMoney() { return A() && A().S.view === "money" && A().sess(); }
+  var dragN = 0;
+  function dragOff() { dragN = 0; document.body.classList.remove("mny-drag"); }
+  document.addEventListener("dragenter", function (ev) { if (!onMoney() || !hasFiles(ev)) return; ev.preventDefault(); dragN++; document.body.classList.add("mny-drag"); });
+  document.addEventListener("dragover", function (ev) { if (!onMoney() || !hasFiles(ev)) return; ev.preventDefault(); try { ev.dataTransfer.dropEffect = "copy"; } catch (e) { } });
+  document.addEventListener("dragleave", function (ev) { if (!onMoney() || !hasFiles(ev)) return; dragN--; if (dragN <= 0) dragOff(); });
+  document.addEventListener("drop", function (ev) {
+    if (!onMoney() || !hasFiles(ev)) return;
+    ev.preventDefault(); dragOff();   // 막지 않으면 브라우저가 그 파일을 열어 필투두 화면이 사라진다
+    if (M.busy) { A().toast("올리는 중입니다 — 끝난 뒤 다시 놓아 주세요"); return; }
+    var n = ev.dataTransfer.files.length; addFiles(ev.dataTransfer.files); window.scrollTo(0, 0);
+    A().toast("파일 " + n + "개를 넣었습니다 — 종류를 확인하고 [올리기]를 눌러 주세요");
+  });
+  window.addEventListener("blur", dragOff);
+  document.addEventListener("paste", function (ev) {   // 캡처를 복사한 뒤 Ctrl+V
+    if (!onMoney() || M.busy) return;
+    var fl = ev.clipboardData && ev.clipboardData.files; if (!fl || !fl.length) return;
+    ev.preventDefault(); addFiles(fl); A().toast("붙여넣은 사진을 넣었습니다 — [올리기]를 눌러 주세요");
   });
 
   /* ---------- PC 사본(도우미가 켜진 PC 앱에서만) — 클실장이 읽는 자료 ---------- */

@@ -398,3 +398,5 @@ details.copy:not([open]) > summary { border-bottom: 0; }
 .mny-del { margin-left: auto; color: #c92a2a; border-color: #f1b0b0; }
 .mny-foot { margin: 10px 2px; }
 @media (max-width: 560px) { .mny-kinds { grid-template-columns: repeat(2, 1fr); } .mny-pic { width: 78px; height: 78px; } }
+body.mny-drag .mny-form { outline: 3px dashed var(--gold); outline-offset: 2px; background: #fffbea; }
+body.mny-drag .mny-form h2::after { content: " — 여기에 놓으세요"; color: var(--warn); font-weight: 700; }
