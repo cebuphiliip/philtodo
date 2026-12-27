@@ -11,12 +11,16 @@
     ["in", "받은 돈", "손님·거래처가 보낸 돈", "KRW", "#2f9e44"],
     ["remit", "해외송금", "한패스·센트비로 보낸 돈", "KRW", "#1c7ed6"],
     ["pay", "현지 결제", "손님 대신 업체에 낸 돈", "PHP", "#e8590c"],
-    ["spend", "지출", "사업·생활에 쓴 돈", "PHP", "#7048e8"]
+    ["spend", "지출", "사업·생활에 쓴 돈", "PHP", "#7048e8"],
+    ["doc", "내역 파일", "은행·송금 앱 거래 내역", "KRW", "#5c677d"]
   ];
   var KIND = {}; KINDS.forEach(function (k) { KIND[k[0]] = { label: k[1], hint: k[2], cur: k[3], color: k[4] }; });
   var CURS = [["KRW", "원"], ["PHP", "페소"], ["USD", "달러"]];
   var CUR = {}; CURS.forEach(function (c) { CUR[c[0]] = c[1]; });
-  var PARTY = { "in": "보낸 사람(손님·거래처)", remit: "송금 앱(한패스·센트비)", pay: "받은 업체", spend: "쓴 곳" };
+  var PARTY = { "in": "보낸 사람(손님·거래처)", remit: "송금 앱(한패스·센트비)", pay: "받은 업체", spend: "쓴 곳", doc: "어느 은행·앱" };
+  /* 사진이 아닌 파일(그대로 올린다) — 폰은 파일 종류를 비워 보내기도 해서 이름 끝으로 정한다 (엑셀 추가 원장 261227-112) */
+  var DOC = { pdf: "application/pdf", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xls: "application/vnd.ms-excel", csv: "text/csv" };
+  function extOf(n) { var m = /\.([a-z0-9]+)$/i.exec(String(n || "")); return m ? m[1].toLowerCase() : ""; }
 
   function pad(n) { return ("0" + n).slice(-2); }
   function ymd(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
@@ -68,7 +72,8 @@
 
   /* ---------- 사진 줄이기(폰 사진은 크다 — 글자가 읽히는 크기로만) ---------- */
   function shrink(file) {
-    if (file.type === "application/pdf") return Promise.resolve({ blob: file, ext: "pdf", name: file.name });
+    var ex = file.type === "application/pdf" ? "pdf" : extOf(file.name);
+    if (DOC[ex]) return Promise.resolve({ blob: file.slice(0, file.size, DOC[ex]), ext: ex, name: file.name });
     return new Promise(function (resolve, reject) {
       var url = URL.createObjectURL(file), img = new Image();
       img.onload = function () {
@@ -93,7 +98,7 @@
     return arr.reduce(function (p, f) {
       return p.then(function () { return shrink(f); }).then(function (o) {
         if (o.blob.size > MAXFILE) throw new Error("파일이 너무 큽니다(10MB까지): " + (f.name || ""));
-        o.prev = o.ext === "pdf" ? "" : URL.createObjectURL(o.blob); M.form.files.push(o);
+        o.prev = DOC[o.ext] ? "" : URL.createObjectURL(o.blob); M.form.files.push(o);
       });
     }, Promise.resolve()).then(function () { M.busy = false; A().render(); }, function (e) { M.busy = false; A().toast(e.message || String(e)); A().render(); });
   }
@@ -154,17 +159,17 @@
   function formHtml() {
     var f = M.form, dis = M.busy ? " disabled" : "";
     var pics = f.files.map(function (o, i) {
-      return '<div class="mny-pic">' + (o.prev ? '<img src="' + o.prev + '" alt="">' : '<div class="mny-pdf">PDF<br>' + esc((o.name || "").slice(0, 14)) + "</div>") + '<button type="button" class="mny-x" data-m="rmfile" data-i="' + i + '" aria-label="이 사진 빼기">×</button></div>';
+      return '<div class="mny-pic">' + (o.prev ? '<img src="' + o.prev + '" alt="">' : '<div class="mny-pdf">' + esc(o.ext.toUpperCase()) + "<br>" + esc((o.name || "").slice(0, 14)) + "</div>") + '<button type="button" class="mny-x" data-m="rmfile" data-i="' + i + '" aria-label="이 사진 빼기">×</button></div>';
     }).join("");
     return '<div class="card mny-form"><h2>돈이 오간 것 올리기</h2>' + kindChips(f.kind, "data-mkind") +
       '<div class="mny-add">' +
       '<label class="btn mny-cam"><input type="file" accept="image/*" capture="environment" data-mfile="cam" hidden' + dis + ">📷 사진 찍기</label>" +
-      '<label class="btn ghost"><input type="file" accept="image/*,application/pdf" multiple data-mfile="pick" hidden' + dis + ">🖼 파일 고르기</label></div>" +
-      (pics ? '<div class="mny-pics">' + pics + "</div>" : '<p class="note">송금 캡처·인보이스·영수증을 찍거나 고르면 됩니다. 여러 장도 됩니다.</p>') +
+      '<label class="btn ghost"><input type="file" accept="image/*,application/pdf,.xlsx,.xls,.csv" multiple data-mfile="pick" hidden' + dis + ">🖼 파일 고르기</label></div>" +
+      (pics ? '<div class="mny-pics">' + pics + "</div>" : '<p class="note">송금 캡처·인보이스·영수증을 찍거나 고르면 됩니다. 여러 장도 됩니다. 은행 거래 내역(엑셀·PDF)은 [내역 파일]을 고르고 올려 주세요.</p>') +
       '<p class="note mny-opt">아래 칸은 비워 두셔도 됩니다 — 클실장이 사진을 읽어 채웁니다.</p>' +
       '<div class="mny-row"><label>날짜<input type="date" data-mf="day" value="' + esc(f.day) + '"></label>' +
       '<label class="grow">금액<span class="mny-amt"><input type="text" inputmode="decimal" data-mf="amount" placeholder="비워 두면 사진에서 읽음" value="' + esc(f.amount) + '">' + curSel(f.cur, 'data-mf="cur"') + "</span></label></div>" +
-      '<label class="mny-l">' + PARTY[f.kind] + '<input type="text" data-mf="party" value="' + esc(f.party) + '" placeholder="예) ' + (f.kind === "in" ? "김○○ 손님" : f.kind === "remit" ? "센트비" : f.kind === "pay" ? "블루웨이브" : "주유소") + '"></label>' +
+      '<label class="mny-l">' + PARTY[f.kind] + '<input type="text" data-mf="party" value="' + esc(f.party) + '" placeholder="예) ' + (f.kind === "in" ? "김○○ 손님" : f.kind === "remit" ? "센트비" : f.kind === "pay" ? "블루웨이브" : f.kind === "doc" ? "케이뱅크 2026년 1~12월" : "주유소") + '"></label>' +
       (f.kind === "spend" ? bizToggle(f.biz, "data-mbiz") : "") +
       '<label class="mny-l">메모<textarea data-mf="memo" placeholder="어느 손님 건인지, 무엇에 썼는지">' + esc(f.memo) + "</textarea></label>" +
       '<button type="button" class="btn ok mny-go" data-m="submit"' + dis + ">" + (M.busy ? "올리는 중…" : "올리기") + "</button></div>";
@@ -172,6 +177,7 @@
   function sums(rows) {
     var out = {};
     rows.forEach(function (r) {
+      if (r.kind === "doc") return;
       var k = r.kind === "spend" && !r.biz ? "spendp" : r.kind; out[k] = out[k] || { n: 0, miss: 0, by: {} };
       out[k].n++; if (r.amount == null) out[k].miss++; else out[k].by[r.cur] = (out[k].by[r.cur] || 0) + Number(r.amount);
     });
@@ -195,13 +201,13 @@
     var k = KIND[r.kind] || KIND["in"], open = M.open === r.id, pics = (r.files || []).length;
     var head = '<button type="button" class="mny-head" data-m="open" data-id="' + esc(r.id) + '"><span class="mny-tag" style="--c:' + k.color + '">' + k.label + (r.kind === "spend" && !r.biz ? "·개인" : "") + "</span>" +
       '<span class="mny-day">' + esc(String(r.day).slice(5).replace("-", "/")) + "</span>" +
-      '<span class="mny-who">' + esc(r.party || r.memo || (pics ? "사진 " + pics + "장" : "")) + "</span>" +
-      '<b class="mny-val' + (r.amount == null ? " none" : "") + '">' + money(r.amount, r.cur) + "</b></button>";
+      '<span class="mny-who">' + esc(r.party || r.memo || (r.kind === "doc" ? ((r.files || [])[0] || {}).n || "" : pics ? "사진 " + pics + "장" : "")) + "</span>" +
+      '<b class="mny-val' + (r.amount == null ? " none" : "") + '">' + (r.kind === "doc" && r.amount == null ? "파일 " + pics + "개" : money(r.amount, r.cur)) + "</b></button>";
     if (!open) return '<div class="mny-item">' + head + (r.st !== "ok" ? '<div class="mny-sub">' + badge(r) + (r.st === "read" ? ' <button type="button" class="btn sm ok" data-m="ok" data-id="' + esc(r.id) + '">맞아요</button>' : "") + "</div>" : "") + "</div>";
     var e = M.edit[r.id] || (M.edit[r.id] = { kind: r.kind, day: r.day, amount: r.amount == null ? "" : String(r.amount), cur: r.cur, party: r.party, memo: r.memo, biz: r.biz });
     var imgs = (r.files || []).map(function (f) {
-      var u = M.urls[f.p], pdf = /\.pdf$/i.test(f.p);
-      return u ? '<a class="mny-pic" href="' + esc(u) + '" target="_blank" rel="noopener">' + (pdf ? '<div class="mny-pdf">PDF 열기</div>' : '<img src="' + esc(u) + '" alt="증빙 사진" loading="lazy">') + "</a>" : '<div class="mny-pic"><div class="mny-pdf">불러오는 중</div></div>';
+      var u = M.urls[f.p], pdf = /\.(pdf|xlsx|xls|csv)$/i.test(f.p);
+      return u ? '<a class="mny-pic" href="' + esc(u) + '" target="_blank" rel="noopener">' + (pdf ? '<div class="mny-pdf">' + esc(extOf(f.p).toUpperCase()) + "<br>열기</div>" : '<img src="' + esc(u) + '" alt="증빙 사진" loading="lazy">') + "</a>" : '<div class="mny-pic"><div class="mny-pdf">불러오는 중</div></div>';
     }).join("");
     var ai = r.ai && r.ai.note ? '<p class="note mny-ai">클실장 메모: ' + esc(r.ai.note) + "</p>" : "";
     return '<div class="mny-item open">' + head + '<div class="mny-body">' + (r.st !== "ok" ? '<div class="mny-sub">' + badge(r) + "</div>" : "") + ai +

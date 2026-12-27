@@ -352,7 +352,7 @@ details.copy:not([open]) > summary { border-bottom: 0; }
 
 /* ---------- 💰 돈 탭 (money.js, 원장 261227-103) ---------- */
 .mny-form h2 { margin: 0 0 8px; font-size: 17px; }
-.mny-kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 4px 0 10px; }
+.mny-kinds { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 4px 0 10px; }
 .mny-kind { border: 1.5px solid var(--line); background: #fff; border-radius: 12px; padding: 8px 6px; cursor: pointer; text-align: center; color: inherit; font: inherit; }
 .mny-kind b { display: block; font-size: 14px; color: var(--c); }
 .mny-kind span { display: block; font-size: 11px; color: var(--mute); margin-top: 2px; line-height: 1.3; }
