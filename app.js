@@ -743,7 +743,7 @@
     var nt = $("#navTodo"); if (nt) nt.textContent = list().length;
     var h;
     /* 화면 하나가 오류로 멈추면 앱 전체가 그대로 굳어 '검색이 안 된다'로 보인다 — 오류를 화면에 알리고 나머지는 계속 (원장 261121-50) */
-    try { h = v === "find" ? viewFind() : v === "check" ? viewCheck() : v === "done" ? viewDone() : v === "kl" ? viewKl() : v === "set" ? viewSet() : v === "idea" ? viewIdeas() : viewTodo(); }
+    try { h = v === "find" ? viewFind() : v === "check" ? viewCheck() : v === "done" ? viewDone() : v === "kl" ? viewKl() : v === "set" ? viewSet() : v === "idea" ? viewIdeas() : v === "money" ? (window.PT_MONEY ? window.PT_MONEY.view() : "") : viewTodo(); }
     catch (e) { if (window.console) console.error(e); h = '<div class="card"><h2>화면을 그리다 문제가 생겼습니다</h2><p class="note">' + esc(e && e.message || e) + '</p><p class="note">맨 위 메뉴로 다른 화면에 갔다가 다시 와 보시고, 계속되면 이 문장을 클실장에게 알려 주세요.</p></div>'; }
     h = fhBar() + h;
     if (S.helperDown) h = '<div class="helperdown"><b>PC 도우미가 꺼져 있습니다.</b> 할 일 체크·동기화는 되지만 클실장이 올린 새 할 일·사진 복사·폴더 열기가 멈춥니다. 클실장에게 <b>"도우미 켜 줘"</b>라고 하시거나, PC를 다시 켜면 자동으로 켜집니다. <button class="btn sm ghost" type="button" onclick="location.reload()">다시 확인</button></div>' + h;
@@ -1370,6 +1370,8 @@
     LS.set("biz", b.getAttribute("data-biz")); renderBiz();
   });
 
+  /* 돈 탭(money.js)이 쓰는 다리 — 로그인·서버 호출·알림·다시 그리기만 빌려준다(원장 261227-103) */
+  window.PT_APP = { api: api, fresh: fresh, sess: function () { return sess; }, toast: toast, render: render, esc: esc, CFG: CFG, S: S, needLogin: needLogin };
   window.PT_BUILD = window.PT_BUILD || (typeof PT_BUILD !== "undefined" ? PT_BUILD : "");
   if (sess) restorePend();   // 지난번에 못 올린 것(저장 공간 부족 등)부터 되살린다
   renderBiz(); render(); markSave(); checkLocal(); if (sess) doSync(); badge();

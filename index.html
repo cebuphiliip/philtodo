@@ -20,7 +20,7 @@
 </script>
 <script>
 /* 올릴 때마다 번호를 붙여 폰·PC가 옛 파일을 다시 쓰지 않게 한다(배포 때 "dev" 를 배포 번호로 바꾼다) */
-var PT_BUILD = "1226-1507", PT_V = PT_BUILD === "dev" ? Date.now() : PT_BUILD;
+var PT_BUILD = "1227-1419", PT_V = PT_BUILD === "dev" ? Date.now() : PT_BUILD;
 document.write('<link rel="stylesheet" href="style.css?v=' + PT_V + '">');
 </script>
 </head>
@@ -36,6 +36,7 @@ document.write('<link rel="stylesheet" href="style.css?v=' + PT_V + '">');
     <button data-view="todo">할 일 <b id="navTodo">0</b></button>
     <button data-view="done">한 일</button>
     <button data-view="idea" class="idea-nav">💡 아이디어 <b id="navIdea">0</b></button>
+    <button data-view="money">💰 돈</button>
     <button data-view="kl">클실장</button>
     <button data-view="set">설정</button>
   </nav>
@@ -47,7 +48,7 @@ document.write('<link rel="stylesheet" href="style.css?v=' + PT_V + '">');
 <script>
 /* 앱으로 설치 안내(공용 install.js — 크롬 설치 창 띠·아이폰 홈 화면 안내·카톡 안 브라우저 안내, 원장 261120-01) */
 window.PHIL_INSTALL = { key: "philtodo", name: "필투두", icon: "icon-192.png", color: "#14213D", who: "owner" };
-["config.js", "app.js", "install.js"].forEach(function (f) { document.write('<script src="' + f + '?v=' + PT_V + '"><\/script>'); });
+["config.js", "money.js", "app.js", "install.js"].forEach(function (f) { document.write('<script src="' + f + '?v=' + PT_V + '"><\/script>'); });
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js");
 </script>
 </body>
