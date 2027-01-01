@@ -871,7 +871,7 @@
     if (ql.length) {
       h += "<h3>클실장 질문 — 아시는 것만 짧게 적어 주세요</h3>" + ql.map(function (q) {
         var val = draftOf("url", x.id, q.key, u[q.key] || ""), dr = S.drafts[dk("url", x.id, q.key)] != null;
-        return '<div class="qa' + (val ? " filled" : "") + (dr ? " draft" : "") + '"><div class="qq">' + mark(linkify(q.q)) + (q.need ? ' <span class="badge pri1">꼭</span>' : "") + '</div><textarea rows="1" data-act="url" data-q="1" data-id="' + id + '" data-k="' + esc(q.key) + '" placeholder="' + esc(q.ph || "답을 적어 주세요") + '" aria-label="' + esc(q.q) + '">' + esc(val) + "</textarea></div>";
+        return '<div class="qa' + (val ? " filled" : "") + (dr ? " draft" : "") + '"><div class="qq">' + mark(linkify(q.q)) + (q.need ? ' <span class="badge pri1">꼭</span>' : "") + '</div>' + qOpts(q, val, id) + '<textarea rows="1" data-act="url" data-q="1" data-id="' + id + '" data-k="' + esc(q.key) + '" placeholder="' + esc(q.ph || ((q.opts || []).length ? "누르시거나 직접 적기" : "답을 적어 주세요")) + '" aria-label="' + esc(q.q) + '">' + esc(val) + "</textarea></div>";
       }).join("") + '<p class="note">적으면 바로 저장됩니다 — 클실장이 다음 작업 때 읽고 반영합니다.</p>';
     }
     if (uf.length) {
@@ -1060,9 +1060,13 @@
   function isQField(f) { if (f.t === "q") return true; if (f.t === "url") return false; return !(/^https?:/i.test(f.ph || "") || /주소|링크|url/i.test(f.label || "")); }
   function qList(x) {
     var out = [], seen = {};
-    (Array.isArray(x.qs) ? x.qs : []).forEach(function (q) { if (q && q.key && !seen[q.key]) { seen[q.key] = 1; out.push({ key: q.key, q: q.q || q.label || q.key, ph: q.ph, need: q.need }); } });
+    (Array.isArray(x.qs) ? x.qs : []).forEach(function (q) { if (q && q.key && !seen[q.key]) { seen[q.key] = 1; out.push({ key: q.key, q: q.q || q.label || q.key, ph: q.ph, need: q.need, opts: Array.isArray(q.opts) ? q.opts : [] }); } });
     (Array.isArray(x.fields) ? x.fields : []).forEach(function (f) { if (f && f.key && !seen[f.key] && isQField(f)) { seen[f.key] = 1; out.push({ key: f.key, q: f.label || f.key, ph: f.ph, need: f.need }); } });
     return out;
+  }
+  /* 질문마다 누르는 보기(2027-01-01 사장님 손 줄이기, 원장 270101-62) — qs[{…, opts:["보기(추천)", …]}]. 누르면 그 글자가 urls[key] 에 저장된다(글 상자와 같은 칸). */
+  function qOpts(q, val, id) {
+    return (q.opts || []).length ? '<div class="choice qo"><div class="opts">' + q.opts.map(function (o, i) { var on = val === o; return '<button class="' + (on ? "on" : "") + '" data-act="qpick" data-id="' + id + '" data-k="' + esc(q.key) + '" data-i="' + i + '">' + (on ? "✓ " : "") + esc(o) + "</button>"; }).join("") + "</div></div>" : "";
   }
   function urlFields(x) { var qk = {}; qList(x).forEach(function (q) { qk[q.key] = 1; }); return (Array.isArray(x.fields) ? x.fields : []).filter(function (f) { return f && f.key && !qk[f.key]; }); }
   function isLink(v) { return /^https?:\/\/\S+$/i.test(String(v == null ? "" : v).trim()); }
@@ -1279,6 +1283,7 @@
     if (a === "img") { copyImage(t.getAttribute("data-p")); return; }
     if (a === "folder") { openFolder(t.getAttribute("data-p")); return; }
     if (a === "zoom") { var z = document.createElement("div"); z.className = "zoom"; z.innerHTML = '<img src="' + esc(t.getAttribute("data-src")) + '">'; z.onclick = function () { z.remove(); }; document.body.appendChild(z); return; }
+    if (a === "qpick" && x) { var qk = t.getAttribute("data-k"), ql = qList(x).filter(function (q) { return q.key === qk; })[0], qv = ql && ql.opts[+t.getAttribute("data-i")]; if (!qv) return; var qu = Object.assign({}, x.urls || {}), qd = dk("url", id, qk); qu[qk] = qu[qk] === qv ? "" : qv; if (S.drafts[qd] != null) { delete S.drafts[qd]; LS.set("drafts", S.drafts); } setUser(id, { urls: qu }); S.open[id] = true; render(); toast(qu[qk] ? "답을 저장했습니다 — 다 고르시면 맨 아래 [✓ 했어요]를 눌러 주세요" : "고른 답을 지웠습니다"); return; }   // 질문 보기(원장 270101-62) — 저장만
     if (a === "pick" && x) { var o = x.choice.opts[+t.getAttribute("data-i")], an = Object.assign({}, x.answer || {}); an.pick = an.pick === o ? null : o; an.at = nowIso(); setUser(id, { answer: an }); S.open[id] = true; render(); toast(an.pick ? "답을 저장했습니다 — 할 일을 다 마치면 맨 아래 [✓ 했어요]를 눌러 주세요" : "고른 답을 지웠습니다"); return; }   // 11-22 사장님(원장 261122-45): 결정·답은 저장만 — '한 일'로는 [✓ 했어요]로만 넘어간다
     if (a === "rsearch") { remoteSearch(t.getAttribute("data-k")); return; }
     if (a === "fhq") { var fv = t.getAttribute("data-q"), fe = $("#fq"); if (fe) fe.value = fv; S.fhshow = false; fqSet(fv); fhPush(fv); findRemote(); return; }

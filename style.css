@@ -250,6 +250,7 @@ mark { background: #ffe066; color: inherit; padding: 0 1px; border-radius: 3px; 
 .more { font-size: 12.5px; color: #1c5fd1; margin-top: 1px; }
 /* 클실장 질문 칸(PT-12) — 주소 자판이 아니라 글 상자 */
 .qa { margin: 8px 0 10px; }
+.qa .choice.qo { margin: 4px 0 6px; padding: 0; border: 0; background: none; }
 .qa .qq { font-size: 13.5px; font-weight: 600; color: var(--ink); margin-bottom: 4px; word-break: keep-all; overflow-wrap: anywhere; }
 .qa textarea { min-height: 40px; field-sizing: content; max-height: 220px; }
 .qa.filled textarea { border-color: var(--ok); background: #f1fbf6; }
